@@ -1,9 +1,16 @@
 use super::idx::SlotIndex;
 
+/// Selects which VM slot(s) a command targets.
+///
+/// Most methods accept `impl Into<VmIndex>`, so you can pass a bare [`SlotIndex`]
+/// (or a `Vec` of them) for the common cases.
 #[derive(Debug, Clone)]
 pub enum VmIndex {
+    /// Every slot (`--vmindex all`).
     All,
+    /// A single slot by index.
     One(SlotIndex),
+    /// An explicit list of slots (`--vmindex 0,2,3`).
     Many(Vec<SlotIndex>),
 }
 

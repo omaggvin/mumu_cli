@@ -2,8 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::idx::SlotIndex;
 
+/// Info returned by `mumu info` for a single VM slot.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PlayerInfo {
+    /// Slot index as a string (as returned by mumu).
     pub index: String,
     pub name: String,
     #[serde(default)]
@@ -29,14 +31,17 @@ pub struct PlayerInfo {
 }
 
 impl PlayerInfo {
+    /// Parses `index` as a [`SlotIndex`]. Returns slot `0` if the string is malformed.
     pub fn slot_index(&self) -> SlotIndex {
         self.index.parse().unwrap_or(SlotIndex::new(0))
     }
 
+    /// `true` when the MuMu process for this slot is running.
     pub fn is_running(&self) -> bool {
         self.is_process_started
     }
 
+    /// `true` when Android has finished booting inside the VM.
     pub fn is_android_ready(&self) -> bool {
         self.is_android_started
     }

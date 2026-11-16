@@ -1,3 +1,6 @@
+/// Simulated device property to spoof. Used with [`crate::MumuCli::simulate`].
+///
+/// Pass `None` as the value to clear back to the generated default.
 #[derive(Debug, Clone, Copy)]
 pub enum SimuKey {
     AndroidId,

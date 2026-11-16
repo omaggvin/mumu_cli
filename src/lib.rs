@@ -14,16 +14,24 @@ use std::{
 };
 use tokio::process::Command;
 
+/// Async wrapper around the `MuMuManager.exe` CLI (`mumu` on PATH).
+///
+/// Construct with [`MumuCli::from_path`] when `mumu` is on `PATH`, or
+/// [`MumuCli::new`] with the full path to the executable.
+///
+/// All methods are async and require a Tokio runtime.
 #[derive(Clone)]
 pub struct MumuCli {
     exe: PathBuf,
 }
 
 impl MumuCli {
+    /// Create a client pointing at the given executable path.
     pub fn new(exe: impl Into<PathBuf>) -> Self {
         Self { exe: exe.into() }
     }
 
+    /// Create a client using `mumu` from `PATH`.
     pub fn from_path() -> Self {
         Self::new("mumu")
     }
@@ -43,10 +51,23 @@ impl MumuCli {
         Ok(String::from_utf8(self.run(args).await?)?)
     }
 
+    // ── version ───────────────────────────────────────────────────────────────
+
+    /// Returns the MuMu player version string.
     pub async fn version(&self) -> Result<String> {
         Ok(self.run_text(&["version"]).await?.trim().to_string())
     }
 
+    // ── info ──────────────────────────────────────────────────────────────────
+
+    /// Returns a map of slot index → [`PlayerInfo`] for the given `vmindex`.
+    ///
+    /// MuMu's `info` output changes *shape* with the result count
+    /// (real-hardware fact, 2026-07-03): an index-keyed map when it covers
+    /// multiple instances, but a single **bare object** when there is
+    /// exactly one — including `--vmindex all` on a PC with one instance.
+    /// Both shapes are accepted here; the bare object's own `index` field
+    /// supplies its key.
     pub async fn info(
         &self,
         vmindex: impl Into<VmIndex>,
@@ -56,15 +77,19 @@ impl MumuCli {
         parse_info_output(&raw)
     }
 
+    /// Returns info for every slot.
     pub async fn info_all(&self) -> Result<BTreeMap<SlotIndex, PlayerInfo>> {
         self.info(VmIndex::All).await
     }
 
+    /// Raw `info --vmindex <index>` output, unparsed — diagnostics only,
+    /// so field/shape surprises are visible verbatim.
     pub async fn info_raw(&self, index: SlotIndex) -> Result<String> {
         let i = index.to_string();
         self.run_text(&["info", "--vmindex", &i]).await
     }
 
+    /// Returns info for a single slot. Errors if the slot is not found in the response.
     pub async fn info_one(&self, index: SlotIndex) -> Result<PlayerInfo> {
         self.info(VmIndex::One(index))
             .await?
@@ -75,6 +100,9 @@ impl MumuCli {
             })
     }
 
+    // ── control ───────────────────────────────────────────────────────────────
+
+    /// Run a [`ControlAction`] on one or more slots.
     pub async fn control(&self, vmindex: impl Into<VmIndex>, action: ControlAction) -> Result<()> {
         let idx = vmindex.into().to_arg();
         self.run(&["control", "--vmindex", &idx, action.as_str()])
@@ -82,26 +110,34 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Launch the VM for slot `index`.
     pub async fn launch(&self, index: SlotIndex) -> Result<()> {
         self.control(index, ControlAction::Launch).await
     }
 
+    /// Shut down the VM for slot `index`.
     pub async fn shutdown(&self, index: SlotIndex) -> Result<()> {
         self.control(index, ControlAction::Shutdown).await
     }
 
+    /// Restart the VM for slot `index`.
     pub async fn restart(&self, index: SlotIndex) -> Result<()> {
         self.control(index, ControlAction::Restart).await
     }
 
+    /// Show the player window for slot `index`.
     pub async fn show_window(&self, index: SlotIndex) -> Result<()> {
         self.control(index, ControlAction::ShowWindow).await
     }
 
+    /// Hide the player window for slot `index`.
     pub async fn hide_window(&self, index: SlotIndex) -> Result<()> {
         self.control(index, ControlAction::HideWindow).await
     }
 
+    // ── create / clone / delete / rename ──────────────────────────────────────
+
+    /// Create `number` new VM slots. Pass `mini = true` to use the mini-disk data partition.
     pub async fn create(&self, number: u32, mini: bool) -> Result<()> {
         let n = number.to_string();
         let mut args = vec!["create", "--number", &n];
@@ -112,6 +148,7 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Clone one or more slots, creating `number` copies.
     pub async fn clone_player(&self, vmindex: impl Into<VmIndex>, number: u32) -> Result<()> {
         let idx = vmindex.into().to_arg();
         let n = number.to_string();
@@ -120,12 +157,14 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Delete one or more slots.
     pub async fn delete(&self, vmindex: impl Into<VmIndex>) -> Result<()> {
         let idx = vmindex.into().to_arg();
         self.run(&["delete", "--vmindex", &idx]).await?;
         Ok(())
     }
 
+    /// Rename slot `index` to `name`.
     pub async fn rename(&self, index: SlotIndex, name: &str) -> Result<()> {
         let i = index.to_string();
         self.run(&["rename", "--vmindex", &i, "--name", name])
@@ -133,22 +172,44 @@ impl MumuCli {
         Ok(())
     }
 
+    // ── sh / adb ──────────────────────────────────────────────────────────────
+
+    /// Run a shell command inside slot `index` and return stdout.
     pub async fn sh(&self, index: SlotIndex, cmd: &str) -> Result<String> {
         let i = index.to_string();
         self.run_text(&["sh", "--vmindex", &i, "--cmd", cmd]).await
     }
 
+    /// Run an ADB command against slot `index` and return stdout.
     pub async fn adb(&self, index: SlotIndex, cmd: &str) -> Result<String> {
         let i = index.to_string();
         self.run_text(&["adb", "--vmindex", &i, "--cmd", cmd]).await
     }
 
+    /// Write arbitrary bytes to `remote_path` on the Android filesystem of slot `index`.
+    ///
+    /// Uses base64 encoding to preserve bytes in the `sh --cmd` pipeline.
+    /// Treats `remote_path` as a literal path, including spaces and shell characters.
+    ///
+    /// Windows caps a process command line near 32 KB, and `MuMuManager.exe`
+    /// fails with "error 206" once `sh --cmd <one-shot>` crosses it — about
+    /// 24 KB of content after base64's 4/3 inflation. Below the cap the file
+    /// goes in the original single `echo … | base64 -d` command, byte for
+    /// byte as before. Above it the base64 is streamed to a temp file in
+    /// safe-sized chunks (`echo >`/`>>`) and decoded once, so an oversized
+    /// write that used to fail now succeeds without changing the path any
+    /// currently-working write takes. base64's alphabet has no shell-special
+    /// chars, and `base64 -d` ignores the newlines `echo` inserts between
+    /// chunks.
     pub async fn write_file(
         &self,
         index: SlotIndex,
         remote_path: &str,
         content: &[u8],
     ) -> Result<()> {
+        // Conservative headroom under the ~32 KB Windows command-line ceiling;
+        // every real write today (loaders, configs, small scripts) is a
+        // few KB and stays on the single-command path.
         const CMD_BUDGET: usize = 28_000;
         for cmd in Self::write_file_cmds(remote_path, content, CMD_BUDGET) {
             self.sh(index, &cmd).await?;
@@ -156,6 +217,9 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Builds the `sh` command(s) [`Self::write_file`] runs. Pure (no device
+    /// I/O) so the chunk boundaries and base64 round-trip stay unit-testable.
+    /// `budget` bounds the length of any single command.
     fn write_file_cmds(remote_path: &str, content: &[u8], budget: usize) -> Vec<String> {
         use base64::prelude::*;
         let encoded = BASE64_STANDARD.encode(content);
@@ -165,6 +229,7 @@ impl MumuCli {
             return vec![one_shot];
         }
         let tmp = shell_quote(&format!("{remote_path}.mumucli_b64"));
+        // Room for `echo `, ` >> `, and the temp path in each chunk command.
         let chunk_len = budget.saturating_sub(tmp.len() + 16).max(1);
         let mut cmds = Vec::new();
         let mut first = true;
@@ -178,6 +243,10 @@ impl MumuCli {
         cmds
     }
 
+    /// Find the `adb.exe` bundled with this MuMu installation.
+    ///
+    /// Walks up from the executable to the MuMu root and searches `nx_device/*/shell/adb.exe`.
+    /// Only meaningful when [`MumuCli::new`] was used with a full path.
     pub fn find_adb(&self) -> Option<PathBuf> {
         let mumu_dir = self.exe.parent()?.parent()?;
         let nx_device = mumu_dir.join("nx_device");
@@ -190,6 +259,11 @@ impl MumuCli {
         None
     }
 
+    // ── simulation ────────────────────────────────────────────────────────────
+
+    /// Spoof a simulated device property on one or more slots.
+    ///
+    /// Pass `value = None` to clear back to the generated default (`__null__`).
     pub async fn simulate(
         &self,
         vmindex: impl Into<VmIndex>,
@@ -211,6 +285,14 @@ impl MumuCli {
         Ok(())
     }
 
+    /// [`Self::install_apk`]/[`Self::pull`] talk to the slot's TCP adb
+    /// endpoint directly, and a freshly-booted instance regularly sits as
+    /// `offline` in the daemon's device list for a few seconds (observed on
+    /// real hardware, 2026-07-08: an install right after VM boot failed with
+    /// "adb.exe: device offline"; the shell channel dodges the flap but has
+    /// no path for streaming an APK or pulling a directory).
+    /// Connects the endpoint (idempotent) and polls `get-state` until the
+    /// daemon reports `device`, redialing once on a stuck `offline` entry.
     async fn ensure_adb_ready(&self, adb: &Path, serial: &str) -> Result<()> {
         const READY_TIMEOUT: Duration = Duration::from_secs(20);
         const POLL: Duration = Duration::from_secs(1);
@@ -250,6 +332,19 @@ impl MumuCli {
         }
     }
 
+    // ── apk install ──────────────────────────────────────────────────────────
+
+    /// Installs (or upgrades in place — same as dragging an APK onto the
+    /// emulator window: existing app data/login survive) an APK onto slot
+    /// `index`.
+    ///
+    /// `write_file`'s `sh`-through-base64 pipeline can't carry a
+    /// multi-hundred-MB binary (it would blow past the shell command-length
+    /// limit long before reaching an APK's size), so this shells out to the
+    /// MuMu-bundled `adb.exe` directly against the slot's own adb endpoint
+    /// (`info_one`'s `adb_host_ip`/`adb_port`) and runs a real
+    /// `adb install -r`, which streams the file over the ADB wire protocol
+    /// instead of a shell string.
     pub async fn install_apk(&self, index: SlotIndex, apk_path: &Path) -> Result<()> {
         let info = self.info_one(index).await?;
         let (Some(host), Some(port)) = (info.adb_host_ip, info.adb_port) else {
@@ -273,6 +368,12 @@ impl MumuCli {
         }
     }
 
+    /// Pulls a file or directory off slot `index` at `remote` (an absolute
+    /// on-device path) down to `local`. Same "MuMu's own wrapper can't do
+    /// this" rationale as [`Self::install_apk`] — shells directly to the
+    /// bundled `adb.exe` for a real `adb pull`, which handles whole
+    /// directories natively instead of a size-fragile write_file/base64/sh
+    /// round trip.
     pub async fn pull(&self, index: SlotIndex, remote: &str, local: &Path) -> Result<()> {
         let info = self.info_one(index).await?;
         let (Some(host), Some(port)) = (info.adb_host_ip, info.adb_port) else {
@@ -296,17 +397,34 @@ impl MumuCli {
         }
     }
 
+    // ── sort ──────────────────────────────────────────────────────────────────
+
+    /// Tile all player windows on screen.
     pub async fn sort(&self) -> Result<()> {
         self.run(&["sort"]).await?;
         Ok(())
     }
 
+    // ── import / export ───────────────────────────────────────────────────────
+
+    /// Import a `.mumudata` file as ONE new instance.
+    ///
+    /// MuMuManager's `import` has no target-slot concept — it always
+    /// creates a new instance, and `--number` is a repeat count ("Number of
+    /// action run"), NOT an index. Verified against the real CLI 2026-07-02
+    /// the hard way: passing a slot index of 10 here imported ten copies.
+    /// Callers needing the new instance's index must diff `info_all`
+    /// before/after.
     pub async fn import(&self, path: &Path) -> Result<()> {
         let p = path.to_string_lossy();
         self.run(&["import", "--path", &p, "--number", "1"]).await?;
         Ok(())
     }
 
+    /// Export one or more slots as `.mumudata` files into `dir`.
+    ///
+    /// `name` overrides the output filename (without extension).
+    /// `zip` uses the compressed format.
     pub async fn export(
         &self,
         vmindex: impl Into<VmIndex>,
@@ -327,6 +445,11 @@ impl MumuCli {
         Ok(())
     }
 
+    // ── setting ───────────────────────────────────────────────────────────────
+
+    /// Apply one or more raw key-value setting pairs to a slot.
+    ///
+    /// Prefer [`MumuCli::setting_apply`] for type-safe usage.
     pub async fn setting_set(
         &self,
         vmindex: impl Into<VmIndex>,
@@ -341,6 +464,7 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Apply settings from a UTF-8 JSON file (same format as `--all_writable` output).
     pub async fn setting_from_file(&self, vmindex: impl Into<VmIndex>, path: &Path) -> Result<()> {
         let idx = vmindex.into().to_arg();
         let p = path.to_string_lossy();
@@ -349,12 +473,16 @@ impl MumuCli {
         Ok(())
     }
 
+    /// Return all writable setting keys and their current values as raw JSON.
+    ///
+    /// Useful for inspecting what a slot currently has before applying changes.
     pub async fn setting_all_writable(&self, vmindex: impl Into<VmIndex>) -> Result<String> {
         let idx = vmindex.into().to_arg();
         self.run_text(&["setting", "--vmindex", &idx, "--all_writable"])
             .await
     }
 
+    /// Apply typed [`Setting`] values to a slot in a single invocation.
     pub async fn setting_apply(
         &self,
         vmindex: impl Into<VmIndex>,
@@ -366,10 +494,15 @@ impl MumuCli {
     }
 }
 
+/// Quotes one literal argument for the Android shell.
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
+/// Parses `MuMuManager info` output into an index-keyed map, accepting both
+/// output shapes (see [`MumuCli::info`]): the multi-instance index-keyed
+/// map, and the bare single object MuMu emits when the result is exactly
+/// one instance.
 fn parse_info_output(raw: &str) -> Result<BTreeMap<SlotIndex, PlayerInfo>> {
     if let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, PlayerInfo>>(raw) {
         return Ok(map
@@ -391,6 +524,9 @@ fn parse_info_output(raw: &str) -> Result<BTreeMap<SlotIndex, PlayerInfo>> {
 mod tests {
     use super::*;
 
+    /// `MuMuManager info --vmindex all` output captured from a real
+    /// single-instance host (2026-07-03) — a bare object, not an index-keyed
+    /// map. Verbatim except `name`, redacted to a placeholder.
     const SINGLE_RAW: &str = r#"{
   "index": "0",
   "name": "player-0",
@@ -460,6 +596,7 @@ mod tests {
             "it's quoted.bin",
             "literal;$HOME`echo unexpected`\n.bin",
         ];
+        // Decode file operands through stdin so both BSD and GNU base64 work.
         let base64_function = r#"base64() {
     if [ "$#" -eq 2 ]; then
         command base64 -d < "$2"
@@ -501,6 +638,7 @@ mod tests {
     #[test]
     fn write_file_large_chunks_reconstruct_content() {
         use base64::prelude::*;
+        // ~80 KB of non-trivial bytes forces the chunked path.
         let content: Vec<u8> = (0..80_000u32)
             .map(|i| (i.wrapping_mul(31) % 251) as u8)
             .collect();
@@ -517,6 +655,10 @@ mod tests {
             );
         }
 
+        // Replay the commands the way the device would: each chunk command is
+        // `echo <chunk> >|>> <tmp>` with whitespace-free tokens, so split(' ')
+        // recovers the base64; concatenating them and decoding must yield the
+        // original bytes.
         let (decode_cmd, echo_cmds) = cmds.split_last().unwrap();
         let mut b64 = String::new();
         for (i, c) in echo_cmds.iter().enumerate() {
