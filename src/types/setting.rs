@@ -1,6 +1,3 @@
-// ── Setting enums ─────────────────────────────────────────────────────────────
-
-/// Graphics rendering backend. Corresponds to `renderer_mode`.
 #[derive(Debug, Clone, Copy)]
 pub enum RendererMode {
     Vulkan,
@@ -16,12 +13,10 @@ impl RendererMode {
     }
 }
 
-/// Rendering optimisation strategy. Corresponds to `renderer_strategy`.
 #[derive(Debug, Clone, Copy)]
 pub enum RendererStrategy {
     Auto,
     Perf,
-    /// Power-saving / display-quality mode (`"dis"`).
     Dis,
 }
 
@@ -35,10 +30,6 @@ impl RendererStrategy {
     }
 }
 
-/// CPU/RAM performance tier. Corresponds to `performance_mode`.
-///
-/// `Low`, `Middle`, and `High` use fixed hardware profiles.
-/// `Custom` reads `performance_cpu.custom` and `performance_mem.custom`.
 #[derive(Debug, Clone, Copy)]
 pub enum PerformanceMode {
     Low,
@@ -58,18 +49,11 @@ impl PerformanceMode {
     }
 }
 
-/// GPU emulation tier. Corresponds to `gpu_mode`.
-///
-/// `Low`, `Middle`, and `High` use fixed Adreno models; `Custom` reads `gpu_model.custom`.
 #[derive(Debug, Clone, Copy)]
 pub enum GpuMode {
-    /// Fixed model: Adreno (TM) 530.
     Low,
-    /// Fixed model: Adreno (TM) 640.
     Middle,
-    /// Fixed model: Adreno (TM) 740.
     High,
-    /// Uses the string set via [`Setting::GpuModelCustom`].
     Custom,
 }
 
@@ -84,10 +68,6 @@ impl GpuMode {
     }
 }
 
-/// Preset resolution category. Corresponds to `resolution_mode`.
-///
-/// `Custom` uses the values set via [`Setting::ResolutionWidthCustom`],
-/// [`Setting::ResolutionHeightCustom`], and [`Setting::ResolutionDpiCustom`].
 #[derive(Debug, Clone, Copy)]
 pub enum ResolutionMode {
     Tablet,
@@ -107,7 +87,6 @@ impl ResolutionMode {
     }
 }
 
-/// Network bridge IP assignment mode. Corresponds to `net_bridge_ip_mode`.
 #[derive(Debug, Clone, Copy)]
 pub enum NetBridgeIpMode {
     Dhcp,
@@ -123,120 +102,55 @@ impl NetBridgeIpMode {
     }
 }
 
-// ── Setting ───────────────────────────────────────────────────────────────────
-
-/// A typed MuMu VM setting, covering every key exposed by `mumu setting --all_writable`.
-///
-/// Build a slice and pass it to [`crate::MumuCli::setting_apply`]:
-///
-/// ```ignore
-/// cli.setting_apply(SlotIndex::new(0), &[
-///     Setting::MaxFrameRate(15),
-///     Setting::RendererMode(RendererMode::Vulkan),
-///     Setting::SystemDiskReadonly(true),
-/// ]).await?;
-/// ```
-///
-/// For raw string pairs use [`crate::MumuCli::setting_set`] instead.
 #[derive(Debug, Clone)]
 pub enum Setting {
-    /// Display name shown in the MuMu player list.
     PlayerName(String),
-    /// Graphics backend (`renderer_mode`).
     RendererMode(RendererMode),
-    /// Rendering optimisation strategy (`renderer_strategy`).
     RendererStrategy(RendererStrategy),
-    /// Force use of the discrete GPU (`force_discrete_graphics`).
     ForceDiscreteGraphics(bool),
-    /// Screen brightness 0–100 (`screen_brightness`).
     ScreenBrightness(u8),
-    /// Frame rate cap in fps (`max_frame_rate`).
     MaxFrameRate(u32),
-    /// Automatically lower frame rate when the window is idle (`dynamic_adjust_frame_rate`).
     DynamicAdjustFrameRate(bool),
-    /// Floor fps when dynamic adjustment is active (`dynamic_low_frame_rate_limit`).
-    /// Known valid values: 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60.
     DynamicLowFrameRateLimit(u32),
-    /// Show the fps counter overlay (`show_frame_rate`).
     ShowFrameRate(bool),
-    /// Enable vertical sync (`vertical_sync`).
     VerticalSync(bool),
-    /// Allow the window to auto-rotate with the Android orientation (`window_auto_rotate`).
     WindowAutoRotate(bool),
-    /// Persist the window position and size between sessions (`window_save_rect`).
     WindowSaveRect(bool),
-    /// Prevent the user from resizing the window (`window_size_fixed`).
     WindowSizeFixed(bool),
-    /// Mount the Android system partition read-only (`system_disk_readonly`).
     SystemDiskReadonly(bool),
-    /// Mute Android system audio (`system_volume_close`).
     SystemVolumeClose(bool),
-    /// Keep the app alive when the player window is closed (`app_keptlive`).
     AppKeptlive(bool),
-    /// Grant root permissions inside the VM (`root_permission`).
     RootPermission(bool),
-    /// Use the mini-disk data partition (`mini_disk`).
     MiniDisk(bool),
-    /// Show the mouse cursor inside the player window (`mouse_style`).
     MouseStyle(bool),
-    /// Auto-connect joystick devices (`joystick_auto_connect`).
     JoystickAutoConnect(bool),
-    /// Register MuMu as the default handler for APK files (`apk_asscciation`).
-    /// Note: the wire key preserves MuMu's own typo (`apk_asscciation`).
     ApkAssociation(bool),
-    /// Show a confirmation dialog when quitting (`quit_confirm`).
     QuitConfirm(bool),
-    /// Spoofed phone manufacturer (`phone_brand`).
     PhoneBrand(String),
-    /// Spoofed phone model name (`phone_model`).
     PhoneModel(String),
-    /// Spoofed phone model ID, e.g. `"SM-F721N"` (`phone_miit`).
     PhoneMiit(String),
-    /// Spoofed IMEI (`phone_imei`).
     PhoneImei(String),
-    /// Spoofed phone number (`phone_number`).
     PhoneNumber(String),
-    /// Enable the network bridge (`net_bridge_open`).
     NetBridgeOpen(bool),
-    /// IP assignment mode for the network bridge (`net_bridge_ip_mode`).
     NetBridgeIpMode(NetBridgeIpMode),
-    /// Static IP address for the bridge (`net_bridge_ip_addr`).
     NetBridgeIpAddr(String),
-    /// Gateway for the bridge (`net_bridge_gateway`).
     NetBridgeGateway(String),
-    /// Subnet mask for the bridge (`net_bridge_subnet_mask`).
     NetBridgeSubnetMask(String),
-    /// Primary DNS for the bridge (`net_bridge_dns1`).
     NetBridgeDns1(String),
-    /// Secondary DNS for the bridge (`net_bridge_dns2`).
     NetBridgeDns2(String),
-    /// Network adapter to bridge (`net_bridge_card`).
     NetBridgeCard(String),
-    /// CPU/RAM performance tier (`performance_mode`).
     PerformanceMode(PerformanceMode),
-    /// CPU core count when `PerformanceMode::Custom` is active (`performance_cpu.custom`).
-    /// Known valid values: 1, 2, 3, 4.
     PerformanceCpuCustom(u32),
-    /// RAM in GB when `PerformanceMode::Custom` is active (`performance_mem.custom`).
-    /// Known valid values: 0.75, 1.0, 1.5, 1.75, 2.0, 3.0, 4.0 … 16.0.
     PerformanceMemCustom(f64),
-    /// GPU emulation tier (`gpu_mode`).
     GpuMode(GpuMode),
-    /// GPU model string when `GpuMode::Custom` is active (`gpu_model.custom`).
-    /// e.g. `"Adreno (TM) 640"`.
     GpuModelCustom(String),
-    /// Preset resolution category (`resolution_mode`).
     ResolutionMode(ResolutionMode),
-    /// Width in pixels when `ResolutionMode::Custom` is active (`resolution_width.custom`).
     ResolutionWidthCustom(f64),
-    /// Height in pixels when `ResolutionMode::Custom` is active (`resolution_height.custom`).
     ResolutionHeightCustom(f64),
-    /// DPI when `ResolutionMode::Custom` is active (`resolution_dpi.custom`). Range: 10–960.
     ResolutionDpiCustom(f64),
 }
 
 impl Setting {
-    /// Returns the MuMu wire key for this setting.
     pub fn key(&self) -> &'static str {
         match self {
             Self::PlayerName(_) => "player_name",
@@ -286,7 +200,6 @@ impl Setting {
         }
     }
 
-    /// Returns the MuMu wire value for this setting.
     pub fn value(&self) -> String {
         match self {
             Self::PlayerName(s) => s.clone(),
@@ -336,7 +249,6 @@ impl Setting {
         }
     }
 
-    /// Returns `(key, owned_value)` — convenience for building CLI arg pairs.
     pub fn as_pair(&self) -> (&'static str, String) {
         (self.key(), self.value())
     }
