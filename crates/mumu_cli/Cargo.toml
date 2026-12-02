@@ -1,0 +1,19 @@
+[package]
+name = "mumu_cli"
+description = "Runs typed MuMu Player manager commands through a pluggable runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mumu_protocol = { path = "../mumu_protocol", version = "0.3.0" }
+thiserror.workspace = true
+tokio = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["process", "rt", "macros"] }
+serde_json.workspace = true
