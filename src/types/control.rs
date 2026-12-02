@@ -1,5 +1,3 @@
-/// Action passed to `mumu control`. Used with [`crate::MumuCli::control`] and the
-/// convenience wrappers [`crate::MumuCli::launch`], [`crate::MumuCli::shutdown`], etc.
 #[derive(Debug, Clone, Copy)]
 pub enum ControlAction {
     Launch,

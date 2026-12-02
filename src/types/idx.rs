@@ -7,18 +7,10 @@ use std::{
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Marker for MuMu VM slot indices. See [`SlotIndex`].
 pub enum Slot {}
 
-/// A MuMu VM slot index. The only way slot numbers enter or leave this crate's API.
 pub type SlotIndex = Idx<Slot>;
 
-/// A typed `u32` index. `T` is a phantom marker so indices into different
-/// spaces are distinct types and can't be mixed (`Idx<Slot>` today; future
-/// id kinds add their own marker + alias).
-///
-/// Traits are implemented manually so they never require anything of `T`
-/// (markers are uninhabited). Serializes transparently as the bare number.
 pub struct Idx<T>(u32, PhantomData<T>);
 
 impl<T> Idx<T> {
@@ -26,8 +18,6 @@ impl<T> Idx<T> {
         Self(raw, PhantomData)
     }
 
-    /// The raw number, for wire formats and display only — don't pass it
-    /// around as an index.
     pub const fn get(self) -> u32 {
         self.0
     }
