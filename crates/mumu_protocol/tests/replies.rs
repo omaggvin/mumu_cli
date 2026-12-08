@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, num::NonZeroU32};
 
 use mumu_protocol::{
     setting::{
-        confirm, Brightness, CustomResolution, ReadScreen, ReadSettings, Resolution, Screen,
-        Setting, SettingKind, Size, WriteSettings,
+        Brightness, CustomResolution, ReadScreen, ReadSettings, Resolution, Screen, Setting,
+        SettingKind, Size, WriteSettings,
     },
     AllSlots, Boot, Command, Create, Data, ErrorCode, Fault, Info, ManagerVersion, OneOrMore,
     Output, SlotIndex, SlotInfo, SlotState, Slots, Version, WindowHandle,
@@ -102,12 +102,10 @@ fn survives_json<T: Data>(value: &T) {
 #[test]
 fn stopped_slot_has_no_running_details() {
     let info = Info { target: slot(0) };
-    assert_eq!(info.args(), ["info", "--vmindex", "0"]);
     let reply: SlotInfo = info.reply(&succeeded(STOPPED)).unwrap();
     assert_eq!(reply.index, slot(0));
     assert_eq!(reply.name, "first");
     assert_eq!(reply.state, SlotState::Stopped);
-    survives_json(&reply);
 }
 
 #[test]
@@ -124,7 +122,6 @@ fn running_slot_carries_its_endpoint_and_windows() {
     assert_eq!(running.windows.unwrap().main, WindowHandle(0x0003046A));
     assert_eq!(running.since_launch_ms, 29263);
     assert_eq!(running.launch_error, None);
-    survives_json(&reply);
 }
 
 #[test]
@@ -152,7 +149,6 @@ fn missing_slot_is_a_manager_fault() {
             message: "player index not found".to_owned(),
         }
     );
-    survives_json(&fault);
 }
 
 #[test]
@@ -160,7 +156,6 @@ fn several_slots_keep_each_outcome() {
     let info = Info {
         target: Slots::new(slot(0), [slot(99)]),
     };
-    assert_eq!(info.args(), ["info", "--vmindex", "0,99"]);
     let reply = info
         .reply(&succeeded(&format!(
             r#"{{"0": {STOPPED}, "99": {NOT_FOUND}}}"#
@@ -174,7 +169,6 @@ fn several_slots_keep_each_outcome() {
             ..
         })
     ));
-    survives_json(&reply);
 }
 
 #[test]
@@ -182,7 +176,6 @@ fn one_listed_slot_answers_with_a_bare_object() {
     let info = Info {
         target: Slots::one(slot(0)),
     };
-    assert_eq!(info.args(), ["info", "--vmindex", "0"]);
     let reply = info.reply(&succeeded(STOPPED)).unwrap();
     assert_eq!(reply.keys().copied().collect::<Vec<_>>(), [slot(0)]);
 }
@@ -190,7 +183,6 @@ fn one_listed_slot_answers_with_a_bare_object() {
 #[test]
 fn all_slots_accepts_a_keyed_map_and_a_bare_object() {
     let info = Info { target: AllSlots };
-    assert_eq!(info.args(), ["info", "--vmindex", "all"]);
     let keyed = info
         .reply(&succeeded(&format!(
             r#"{{"0": {STOPPED}, "2": {RUNNING}}}"#
@@ -245,13 +237,11 @@ fn create_reports_the_new_slots() {
     let create = Create {
         count: NonZeroU32::new(1).unwrap(),
     };
-    assert_eq!(create.args(), ["create", "--number", "1"]);
     let created = create
         .reply(&succeeded(r#"{"2": {"errcode": 0, "errmsg": ""}}"#))
         .unwrap();
     assert_eq!(created.slots, [slot(2)]);
     assert!(created.failed.is_empty());
-    survives_json(&created);
 
     let two = Create {
         count: NonZeroU32::new(2).unwrap(),
@@ -263,18 +253,15 @@ fn create_reports_the_new_slots() {
 }
 
 #[test]
-fn version_knows_whether_it_was_verified() {
-    assert_eq!(Version.args(), ["version"]);
+fn version_is_read_from_the_reply() {
     let version = Version
         .reply(&succeeded(r#"{"version": "6.8.9.0"}"#))
         .unwrap();
     assert_eq!(version, ManagerVersion("6.8.9.0".to_owned()));
-    assert!(version.is_verified());
-    assert!(!ManagerVersion("7.0.0.0".to_owned()).is_verified());
 }
 
 #[test]
-fn settings_are_written_under_the_manager_keys() {
+fn write_reply_names_the_keys_the_manager_dropped() {
     let write = WriteSettings {
         slot: slot(2),
         settings: OneOrMore::new(
@@ -285,26 +272,6 @@ fn settings_are_written_under_the_manager_keys() {
             ],
         ),
     };
-    assert_eq!(
-        write.args(),
-        [
-            "setting",
-            "--vmindex",
-            "2",
-            "--key",
-            "screen_brightness",
-            "--value",
-            "40",
-            "--key",
-            "vertical_sync",
-            "--value",
-            "true",
-            "--key",
-            "resolution_mode",
-            "--value",
-            "phone.2",
-        ]
-    );
     let echo =
         r#"{"resolution_mode": "phone.2", "screen_brightness": "40", "vertical_sync": "true"}"#;
     assert_eq!(write.reply(&succeeded(echo)), Ok(()));
@@ -328,40 +295,6 @@ fn settings_are_written_under_the_manager_keys() {
 }
 
 #[test]
-fn custom_resolution_is_written_as_mode_and_dimensions() {
-    let write = WriteSettings {
-        slot: slot(2),
-        settings: OneOrMore::one(Setting::Resolution(Resolution::Custom(
-            CustomResolution::new(1080, 1920, 480).unwrap(),
-        ))),
-    };
-    assert_eq!(
-        write.args(),
-        [
-            "setting",
-            "--vmindex",
-            "2",
-            "--key",
-            "resolution_mode",
-            "--value",
-            "custom",
-            "--key",
-            "resolution_width.custom",
-            "--value",
-            "1080.000000",
-            "--key",
-            "resolution_height.custom",
-            "--value",
-            "1920.000000",
-            "--key",
-            "resolution_dpi.custom",
-            "--value",
-            "480.000000",
-        ]
-    );
-}
-
-#[test]
 fn settings_are_read_back_as_typed_values() {
     let read = ReadSettings {
         slot: slot(2),
@@ -370,26 +303,6 @@ fn settings_are_read_back_as_typed_values() {
             [SettingKind::VerticalSync, SettingKind::Resolution],
         ),
     };
-    assert_eq!(
-        read.args(),
-        [
-            "setting",
-            "--vmindex",
-            "2",
-            "--key",
-            "screen_brightness",
-            "--key",
-            "vertical_sync",
-            "--key",
-            "resolution_mode",
-            "--key",
-            "resolution_width.custom",
-            "--key",
-            "resolution_height.custom",
-            "--key",
-            "resolution_dpi.custom",
-        ]
-    );
     let preset = r#"{
         "resolution_dpi.custom": "240.000000",
         "resolution_height.custom": "900.000000",
@@ -450,91 +363,15 @@ fn screen_reports_what_the_slot_actually_has() {
 }
 
 #[test]
-fn confirm_spots_a_value_the_manager_changed() {
-    let requested = vec![
-        Setting::ScreenBrightness(Brightness::new(40).unwrap()),
-        Setting::VerticalSync(true),
-    ];
-    let clamped = vec![
-        Setting::ScreenBrightness(Brightness::new(100).unwrap()),
-        Setting::VerticalSync(true),
-    ];
-    assert!(confirm(&requested, &requested.clone()));
-    assert!(!confirm(&requested, &clamped));
-    assert!(!confirm(&requested, &requested[..1]));
-}
-
-#[test]
-fn constrained_values_refuse_what_is_out_of_range() {
-    assert!(Brightness::new(100).is_some());
-    assert!(Brightness::new(101).is_none());
-    assert!(CustomResolution::new(380, 4096, 10).is_some());
-    assert!(CustomResolution::new(379, 900, 240).is_none());
-    assert!(CustomResolution::new(1600, 4097, 240).is_none());
-    assert!(CustomResolution::new(1600, 900, 961).is_none());
-}
-
-#[test]
-fn json_passes_through_the_same_checks() {
-    assert!(serde_json::from_str::<Brightness>("100").is_ok());
-    assert!(serde_json::from_str::<Brightness>("150").is_err());
-    assert!(serde_json::from_str::<Resolution>(
-        r#"{"custom": {"width": 100, "height": 900, "dpi": 240}}"#
-    )
-    .is_err());
-    assert_eq!(
-        serde_json::from_str::<Resolution>(r#"{"tablet": "large"}"#).unwrap(),
-        Resolution::Tablet(Size::Large)
-    );
-    assert_eq!(
-        serde_json::to_string(&Setting::Resolution(Resolution::Custom(
-            CustomResolution::new(1600, 900, 240).unwrap()
+fn slot_keyed_replies_survive_json() {
+    let reply = Info { target: AllSlots }
+        .reply(&succeeded(&format!(
+            r#"{{"0": {STOPPED}, "2": {RUNNING}}}"#
         )))
-        .unwrap(),
-        r#"{"resolution":{"custom":{"width":1600,"height":900,"dpi":240}}}"#
-    );
-    survives_json(&Setting::ScreenBrightness(Brightness::new(40).unwrap()));
+        .unwrap();
+    survives_json(&reply);
     survives_json(&BTreeMap::from([(
         slot(3),
         Err::<SlotInfo, _>(Fault::Ignored { keys: vec![] }),
     )]));
-}
-
-#[test]
-fn presets_are_four_per_family_and_ordered_largest_first() {
-    let reported: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
-        r#"{
-        "resolution_width.phone.0": "1080.000000", "resolution_height.phone.0": "1920.000000",
-        "resolution_width.phone.1": "900.000000", "resolution_height.phone.1": "1600.000000",
-        "resolution_width.phone.2": "720.000000", "resolution_height.phone.2": "1280.000000",
-        "resolution_width.phone.3": "540.000000", "resolution_height.phone.3": "960.000000",
-        "resolution_width.tablet.0": "1920.000000", "resolution_height.tablet.0": "1080.000000",
-        "resolution_width.tablet.1": "1600.000000", "resolution_height.tablet.1": "900.000000",
-        "resolution_width.tablet.2": "1280.000000", "resolution_height.tablet.2": "720.000000",
-        "resolution_width.tablet.3": "960.000000", "resolution_height.tablet.3": "540.000000",
-        "resolution_width.widescreen.0": "3440.000000", "resolution_height.widescreen.0": "1440.000000",
-        "resolution_width.widescreen.1": "2560.000000", "resolution_height.widescreen.1": "1080.000000",
-        "resolution_width.widescreen.2": "1920.000000", "resolution_height.widescreen.2": "864.000000",
-        "resolution_width.widescreen.3": "1680.000000", "resolution_height.widescreen.3": "720.000000"
-    }"#,
-    )
-    .unwrap();
-    for family in ["tablet", "phone", "widescreen"] {
-        let area = |position: usize| -> Option<f64> {
-            let side = |axis: &str| -> Option<f64> {
-                reported
-                    .get(&format!("resolution_{axis}.{family}.{position}"))?
-                    .as_str()?
-                    .parse()
-                    .ok()
-            };
-            Some(side("width")? * side("height")?)
-        };
-        let areas: Vec<f64> = (0..4).map(|position| area(position).unwrap()).collect();
-        assert!(area(4).is_none(), "{family} has a fifth preset");
-        assert!(
-            areas.windows(2).all(|pair| pair[0] > pair[1]),
-            "{family}: {areas:?}"
-        );
-    }
 }

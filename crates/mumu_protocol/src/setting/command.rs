@@ -102,9 +102,9 @@ impl Command for ReadScreen {
         let values = reply::object(reply::json(output)?)?;
         reply::accepted(&values)?;
         Ok(Screen {
-            width: wire::number(&values, "resolution_width")?,
-            height: wire::number(&values, "resolution_height")?,
-            dpi: wire::number(&values, "resolution_dpi")?,
+            width: wire::whole(&values, "resolution_width")?,
+            height: wire::whole(&values, "resolution_height")?,
+            dpi: wire::whole(&values, "resolution_dpi")?,
         })
     }
 }

@@ -20,7 +20,8 @@ Observed on 6.8.9.0. `nx_main/mumu-cli.exe` is a byte-identical copy of `MuMuMan
 - A multi-slot command exits `0` and puts each slot's failure under that slot's key.
 - `info` and `setting` return a bare JSON object for a single-index selector and an index-keyed map for a list, including `0,0`. `--vmindex all` returns a keyed map on a multi-slot host and a bare object on a 1-slot host.
 - `info` reports `adb_host_ip`, `adb_port`, `pid`, `player_state`, `launch_time`, `vt_enabled` and the launch error fields only for a running slot; `main_wnd` and `render_wnd` appear after `starting_renderer`, and `pid` changes during early boot.
-- A `setting` write echoes the requested value, which can differ from the stored one (`screen_brightness` 500 echoes `500` and stores `100`). A write with several keys silently drops an unknown key.
+- A `setting` write echoes the requested value, which can differ from the stored one (`screen_brightness` 500 echoes `500` and stores `100`; `resolution_width.custom` `1000.5` echoes `1000.5` and stores nothing). A write with several keys silently drops an unknown key.
+- Numeric `setting` values read back as `N.000000` for slot resolution keys and as `N` for brightness and global keys; writes accept plain integers.
 - `control app launch` / `uninstall` of a missing package, `tool func` with an unknown name, `tool downcpu` outside 1-100 and `simulation` with an unknown key all report success.
 - `create` replies with a map keyed by the new slot index.
 - `sh` returns plain text and exits `0` even when the inner command fails; `adb --cmd` passes through to `adb.exe` with its raw output and exit code.
