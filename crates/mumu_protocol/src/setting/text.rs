@@ -112,27 +112,6 @@ proof fn prefix_value_is_smaller(digits: Seq<char>, k: int)
     }
 }
 
-fn write_digits(n: u32, out: &mut String)
-    ensures
-        final(out)@ == old(out)@ + decimal(n as nat),
-    decreases n,
-{
-    if n >= 10 {
-        write_digits(n / 10, out);
-    }
-    out.push((b'0' + (n % 10) as u8) as char);
-}
-
-pub fn whole(n: u32) -> (text: String)
-    ensures
-        text@ == decimal(n as nat),
-{
-    let mut text = String::new();
-    write_digits(n, &mut text);
-    assert(text@ =~= decimal(n as nat));
-    text
-}
-
 fn has_fraction(text: &str, len: usize) -> (found: bool)
     requires
         len == text@.len(),
@@ -250,33 +229,6 @@ pub open spec fn flag_text(enabled: bool) -> Seq<char> {
     }
 }
 
-pub fn flag(enabled: bool) -> (text: &'static str)
-    ensures
-        text@ == flag_text(enabled),
-{
-    if enabled {
-        "true"
-    } else {
-        "false"
-    }
-}
-
-pub fn read_flag(text: &str) -> (enabled: Option<bool>)
-    ensures
-        match enabled {
-            Some(enabled) => text@ == flag_text(enabled),
-            None => forall|enabled: bool| text@ != flag_text(enabled),
-        },
-{
-    if text == flag(true) {
-        Some(true)
-    } else if text == flag(false) {
-        Some(false)
-    } else {
-        None
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Structural)]
 pub enum Mode {
     Tablet(Size),
@@ -304,27 +256,6 @@ pub open spec fn mode_text(mode: Mode) -> Seq<char> {
 }
 
 impl Mode {
-    pub fn text(self) -> (text: &'static str)
-        ensures
-            text@ == mode_text(self),
-    {
-        match self {
-            Mode::Tablet(Size::VeryLarge) => "tablet.0",
-            Mode::Tablet(Size::Large) => "tablet.1",
-            Mode::Tablet(Size::Medium) => "tablet.2",
-            Mode::Tablet(Size::Small) => "tablet.3",
-            Mode::Phone(Size::VeryLarge) => "phone.0",
-            Mode::Phone(Size::Large) => "phone.1",
-            Mode::Phone(Size::Medium) => "phone.2",
-            Mode::Phone(Size::Small) => "phone.3",
-            Mode::Widescreen(Size::VeryLarge) => "widescreen.0",
-            Mode::Widescreen(Size::Large) => "widescreen.1",
-            Mode::Widescreen(Size::Medium) => "widescreen.2",
-            Mode::Widescreen(Size::Small) => "widescreen.3",
-            Mode::Custom => "custom",
-        }
-    }
-
     pub fn read(text: &str) -> (mode: Option<Mode>)
         ensures
             match mode {
@@ -387,4 +318,71 @@ pub proof fn mode_text_is_unique(a: Mode, b: Mode)
 {
 }
 
+}
+
+#[verus_verify]
+#[verus_spec(ensures final(out)@ == old(out)@ + decimal(n as nat), decreases n)]
+fn write_digits(n: u32, out: &mut String) {
+    if n >= 10 {
+        write_digits(n / 10, out);
+    }
+    out.push((b'0' + (n % 10) as u8) as char);
+}
+
+#[verus_verify]
+#[verus_spec(text => ensures text@ == decimal(n as nat))]
+pub fn whole(n: u32) -> String {
+    let mut text = String::new();
+    write_digits(n, &mut text);
+    proof! {
+        assert(text@ =~= decimal(n as nat));
+    }
+    text
+}
+
+#[verus_verify]
+#[verus_spec(text => ensures text@ == flag_text(enabled))]
+pub fn flag(enabled: bool) -> &'static str {
+    if enabled {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+#[verus_verify]
+#[verus_spec(enabled => ensures match enabled {
+    Some(enabled) => text@ == flag_text(enabled),
+    None => forall|enabled: bool| text@ != flag_text(enabled),
+})]
+pub fn read_flag(text: &str) -> Option<bool> {
+    if text == flag(true) {
+        Some(true)
+    } else if text == flag(false) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+#[verus_verify]
+impl Mode {
+    #[verus_spec(text => ensures text@ == mode_text(self))]
+    pub fn text(self) -> &'static str {
+        match self {
+            Mode::Tablet(Size::VeryLarge) => "tablet.0",
+            Mode::Tablet(Size::Large) => "tablet.1",
+            Mode::Tablet(Size::Medium) => "tablet.2",
+            Mode::Tablet(Size::Small) => "tablet.3",
+            Mode::Phone(Size::VeryLarge) => "phone.0",
+            Mode::Phone(Size::Large) => "phone.1",
+            Mode::Phone(Size::Medium) => "phone.2",
+            Mode::Phone(Size::Small) => "phone.3",
+            Mode::Widescreen(Size::VeryLarge) => "widescreen.0",
+            Mode::Widescreen(Size::Large) => "widescreen.1",
+            Mode::Widescreen(Size::Medium) => "widescreen.2",
+            Mode::Widescreen(Size::Small) => "widescreen.3",
+            Mode::Custom => "custom",
+        }
+    }
 }
