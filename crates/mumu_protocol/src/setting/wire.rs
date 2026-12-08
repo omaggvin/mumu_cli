@@ -1,9 +1,8 @@
+use std::str::FromStr;
+
 use serde_json::Value;
 
-use super::{
-    text::{self, Mode},
-    Brightness, CustomResolution, Resolution, Setting, SettingKind,
-};
+use super::{mode::Mode, Brightness, CustomResolution, Resolution, Setting, SettingKind};
 use crate::{
     reply::{self, Object},
     Fault,
@@ -27,14 +26,14 @@ pub(crate) fn keys(kind: SettingKind) -> &'static [&'static str] {
 pub(crate) fn pairs(setting: &Setting) -> Vec<(&'static str, String)> {
     match setting {
         Setting::ScreenBrightness(brightness) => {
-            vec![(BRIGHTNESS, text::whole(brightness.percent().into()))]
+            vec![(BRIGHTNESS, brightness.percent().to_string())]
         }
-        Setting::VerticalSync(enabled) => vec![(VERTICAL_SYNC, text::flag(*enabled).to_owned())],
+        Setting::VerticalSync(enabled) => vec![(VERTICAL_SYNC, enabled.to_string())],
         Setting::Resolution(Resolution::Custom(custom)) => vec![
             (MODE, Mode::Custom.text().to_owned()),
-            (CUSTOM_WIDTH, text::whole(custom.width().into())),
-            (CUSTOM_HEIGHT, text::whole(custom.height().into())),
-            (CUSTOM_DPI, text::whole(custom.dpi().into())),
+            (CUSTOM_WIDTH, custom.width().to_string()),
+            (CUSTOM_HEIGHT, custom.height().to_string()),
+            (CUSTOM_DPI, custom.dpi().to_string()),
         ],
         Setting::Resolution(preset) => vec![(MODE, mode(*preset).text().to_owned())],
     }
@@ -42,23 +41,25 @@ pub(crate) fn pairs(setting: &Setting) -> Vec<(&'static str, String)> {
 
 pub(crate) fn read(kind: SettingKind, values: &Object) -> Result<Setting, Fault> {
     match kind {
-        SettingKind::ScreenBrightness => {
-            let percent = whole(values, BRIGHTNESS)?;
-            u8::try_from(percent)
-                .ok()
-                .and_then(Brightness::new)
-                .map(Setting::ScreenBrightness)
-                .ok_or_else(|| unrecognized(values, BRIGHTNESS))
-        }
-        SettingKind::VerticalSync => text::read_flag(value(values, VERTICAL_SYNC)?)
+        SettingKind::ScreenBrightness => Brightness::new(whole(values, BRIGHTNESS)?)
+            .map(Setting::ScreenBrightness)
+            .ok_or_else(|| unrecognized(values, BRIGHTNESS)),
+        SettingKind::VerticalSync => value(values, VERTICAL_SYNC)?
+            .parse()
             .map(Setting::VerticalSync)
-            .ok_or_else(|| unrecognized(values, VERTICAL_SYNC)),
+            .map_err(|_| unrecognized(values, VERTICAL_SYNC)),
         SettingKind::Resolution => resolution(values).map(Setting::Resolution),
     }
 }
 
-pub(crate) fn whole(values: &Object, key: &str) -> Result<u32, Fault> {
-    text::read_whole(value(values, key)?).ok_or_else(|| unrecognized(values, key))
+pub(crate) fn whole<N: FromStr>(values: &Object, key: &str) -> Result<N, Fault> {
+    let text = value(values, key)?;
+    let (integer, fraction) = text.split_once('.').unwrap_or((text, ""));
+    integer
+        .parse()
+        .ok()
+        .filter(|_| fraction.bytes().all(|digit| digit == b'0'))
+        .ok_or_else(|| unrecognized(values, key))
 }
 
 fn resolution(values: &Object) -> Result<Resolution, Fault> {
@@ -72,11 +73,10 @@ fn resolution(values: &Object) -> Result<Resolution, Fault> {
 }
 
 fn custom(values: &Object) -> Result<CustomResolution, Fault> {
-    let dimension = |key| u16::try_from(whole(values, key)?).map_err(|_| unrecognized(values, key));
     let (width, height, dpi) = (
-        dimension(CUSTOM_WIDTH)?,
-        dimension(CUSTOM_HEIGHT)?,
-        dimension(CUSTOM_DPI)?,
+        whole(values, CUSTOM_WIDTH)?,
+        whole(values, CUSTOM_HEIGHT)?,
+        whole(values, CUSTOM_DPI)?,
     );
     CustomResolution::new(width, height, dpi).ok_or_else(|| {
         reply::unrecognized(

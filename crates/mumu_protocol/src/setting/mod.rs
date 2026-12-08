@@ -1,6 +1,6 @@
 mod command;
 mod json;
-mod text;
+mod mode;
 mod value;
 mod wire;
 

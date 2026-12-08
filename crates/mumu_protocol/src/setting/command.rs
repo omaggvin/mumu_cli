@@ -22,9 +22,9 @@ pub struct ReadScreen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Screen {
-    pub width: u32,
-    pub height: u32,
-    pub dpi: u32,
+    pub width: u16,
+    pub height: u16,
+    pub dpi: u16,
 }
 
 impl Command for WriteSettings {
