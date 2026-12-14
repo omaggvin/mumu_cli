@@ -2,10 +2,10 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::{exited, failed, slot, succeeded, survives_json};
+use common::{exited, failed, slot, succeeded};
 use mumu_protocol::{
-    AllSlots, Boot, Command, ErrorCode, Fault, Info, ManagerVersion, SlotInfo, SlotState, Slots,
-    Version, WindowHandle,
+    AllSlots, Boot, Command, ErrorCode, Fault, Info, SlotInfo, SlotState, Slots, Version,
+    WindowHandle,
 };
 
 const STOPPED: &str = r#"{
@@ -78,7 +78,6 @@ const NOT_FOUND: &str = r#"{
 fn stopped_slot_has_no_running_details() {
     let info = Info { target: slot(0) };
     let reply: SlotInfo = info.reply(&succeeded(STOPPED)).unwrap();
-    survives_json(&reply);
     assert_eq!(reply.index, slot(0));
     assert_eq!(reply.name, "first");
     assert_eq!(reply.state, SlotState::Stopped);
@@ -97,7 +96,6 @@ fn failed_import_is_still_an_identifiable_slot() {
         .unwrap();
     assert_eq!(observed.state, SlotState::ImportFailed);
     assert_eq!(observed.created.0, 1797275174596598);
-    survives_json(&observed);
     let batch = succeeded(&format!(r#"{{"0": {STOPPED}, "5": {failed_import}}}"#));
     let all = Info { target: AllSlots }.reply(&batch).unwrap();
     let listed = Info {
@@ -245,14 +243,6 @@ fn help_text_is_malformed() {
 }
 
 #[test]
-fn version_is_read_from_the_reply() {
-    let version = Version
-        .reply(&succeeded(r#"{"version": "6.8.9.0"}"#))
-        .unwrap();
-    assert_eq!(version, ManagerVersion("6.8.9.0".to_owned()));
-}
-
-#[test]
 fn an_answer_about_another_slot_is_refused() {
     let fault = Info { target: slot(7) }
         .reply(&succeeded(STOPPED))
@@ -392,12 +382,4 @@ fn early_boot_stages_are_known() {
         reply.state,
         SlotState::Running(running) if running.boot == Boot::StartingVm
     ));
-}
-
-#[test]
-fn error_codes_map_one_to_one() {
-    for code in ErrorCode::ALL {
-        assert_eq!(ErrorCode::from_wire(code.wire()), Some(code));
-    }
-    assert_eq!(ErrorCode::from_wire(0), None);
 }

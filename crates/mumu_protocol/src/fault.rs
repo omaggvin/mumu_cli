@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -38,27 +38,46 @@ pub enum Fault {
     NotStored { requested: String, stored: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
+#[repr(i32)]
 pub enum ErrorCode {
-    NotHandled,
-    InvalidCommand,
-    MissingParameter,
-    MissingValue,
-    InvalidParameter,
-    KeyNotWritable,
-    KeyNotReadable,
-    Running,
-    CpuNotOffered,
-    MemoryNotOffered,
-    InvalidResolutionMode,
-    InvalidSettingValue,
-    SlotNotFound,
-    NotRunning,
-    Unknown,
-    ImportFailed,
-    EngineNotInstalled,
-    AlreadyTargetVersion,
+    #[error("command not handled")]
+    NotHandled = -1,
+    #[error("invalid command parameters")]
+    InvalidCommand = -12,
+    #[error("missing parameter")]
+    MissingParameter = -21,
+    #[error("missing parameter value")]
+    MissingValue = -22,
+    #[error("invalid parameter")]
+    InvalidParameter = -23,
+    #[error("key not writable")]
+    KeyNotWritable = -101,
+    #[error("key not readable")]
+    KeyNotReadable = -102,
+    #[error("slot is running")]
+    Running = -103,
+    #[error("cpu count not offered")]
+    CpuNotOffered = -105,
+    #[error("memory size not offered")]
+    MemoryNotOffered = -106,
+    #[error("invalid resolution mode")]
+    InvalidResolutionMode = -107,
+    #[error("invalid setting value")]
+    InvalidSettingValue = -108,
+    #[error("slot not found")]
+    SlotNotFound = -200,
+    #[error("not running")]
+    NotRunning = -201,
+    #[error("unknown error")]
+    Unknown = 500,
+    #[error("import failed")]
+    ImportFailed = 60010,
+    #[error("android engine not installed")]
+    EngineNotInstalled = 60014,
+    #[error("already at the target version")]
+    AlreadyTargetVersion = 60016,
 }
 
 impl ErrorCode {
@@ -84,54 +103,10 @@ impl ErrorCode {
     ];
 
     pub fn wire(self) -> i64 {
-        match self {
-            Self::NotHandled => -1,
-            Self::InvalidCommand => -12,
-            Self::MissingParameter => -21,
-            Self::MissingValue => -22,
-            Self::InvalidParameter => -23,
-            Self::KeyNotWritable => -101,
-            Self::KeyNotReadable => -102,
-            Self::Running => -103,
-            Self::CpuNotOffered => -105,
-            Self::MemoryNotOffered => -106,
-            Self::InvalidResolutionMode => -107,
-            Self::InvalidSettingValue => -108,
-            Self::SlotNotFound => -200,
-            Self::NotRunning => -201,
-            Self::Unknown => 500,
-            Self::ImportFailed => 60010,
-            Self::EngineNotInstalled => 60014,
-            Self::AlreadyTargetVersion => 60016,
-        }
+        self as i64
     }
 
     pub fn from_wire(code: i64) -> Option<Self> {
         Self::ALL.into_iter().find(|known| known.wire() == code)
-    }
-}
-
-impl fmt::Display for ErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NotHandled => "command not handled",
-            Self::InvalidCommand => "invalid command parameters",
-            Self::MissingParameter => "missing parameter",
-            Self::MissingValue => "missing parameter value",
-            Self::InvalidParameter => "invalid parameter",
-            Self::KeyNotWritable => "key not writable",
-            Self::KeyNotReadable => "key not readable",
-            Self::Running => "slot is running",
-            Self::CpuNotOffered => "cpu count not offered",
-            Self::MemoryNotOffered => "memory size not offered",
-            Self::InvalidResolutionMode => "invalid resolution mode",
-            Self::InvalidSettingValue => "invalid setting value",
-            Self::SlotNotFound => "slot not found",
-            Self::NotRunning => "not running",
-            Self::Unknown => "unknown error",
-            Self::ImportFailed => "import failed",
-            Self::EngineNotInstalled => "android engine not installed",
-            Self::AlreadyTargetVersion => "already at the target version",
-        })
     }
 }

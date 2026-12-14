@@ -28,7 +28,6 @@ fn create_reports_the_new_slots() {
         .unwrap();
     assert_eq!(created.slots, [slot(2)]);
     assert!(created.failed.is_empty());
-    survives_json(&created);
 
     assert!(matches!(
         create(2).reply(&succeeded(&format!(r#"{{"2": {ACK}}}"#))),

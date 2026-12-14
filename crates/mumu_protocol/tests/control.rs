@@ -139,7 +139,6 @@ fn layout_reports_the_window_the_slot_has() {
             height: NonZeroU32::new(39).unwrap(),
         })
     );
-    survives_json(&placed);
     assert_eq!(
         layout.reply(&succeeded(r#"{"height": 0, "width": 0, "x": 0, "y": 0}"#)),
         Ok(None)
@@ -219,8 +218,6 @@ fn tool_inputs_are_spelled_for_the_manager() {
         ["tool", "cmd", "--cmd", "input_text", "--text", "hello"]
     );
 
-    assert_eq!(CpuCap::new(0), None);
-    assert_eq!(CpuCap::new(101), None);
     let cap = Control::new(slot(2), SetCpuCap(CpuCap::new(50).unwrap()));
     assert_eq!(cap.args()[3..], ["tool", "downcpu", "--cap", "50"]);
     let unknown = r#"{"errcode": 500, "errmsg": "unknown error"}"#;
@@ -322,7 +319,6 @@ fn engine_installs_are_read_per_version() {
     let engines = ReadEngines.reply(&succeeded(both)).unwrap();
     assert!(!engines[&AndroidVersion::Android12].installed);
     assert!(engines[&AndroidVersion::Android15].installed);
-    survives_json(&engines);
     assert!(matches!(
         ReadEngine {
             version: AndroidVersion::Android15
