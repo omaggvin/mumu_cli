@@ -107,11 +107,12 @@ pub(crate) fn keyed<T>(
     Ok(slots)
 }
 
-pub(crate) fn addressed(output: &Output, object: Object) -> Result<PerSlot<Object>, Fault> {
-    let slots = keyed(output, object, |inner| {
-        status(&inner)?;
-        Ok(inner)
-    })?;
+pub(crate) fn addressed<T>(
+    output: &Output,
+    object: Object,
+    one: impl Fn(Object) -> Result<T, Fault>,
+) -> Result<PerSlot<T>, Fault> {
+    let slots = keyed(output, object, one)?;
     if output.exit_code == Some(0) {
         return Ok(slots);
     }

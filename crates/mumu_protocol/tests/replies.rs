@@ -85,6 +85,42 @@ fn stopped_slot_has_no_running_details() {
 }
 
 #[test]
+fn failed_import_is_still_an_identifiable_slot() {
+    let failed_import = r#"{
+        "android_version":"15.0", "created_timestamp":1797275174596598,
+        "disk_size_bytes":0, "error_code":60010, "hyperv_enabled":true,
+        "index":"5", "info_source":"rpc", "is_android_started":false,
+        "is_main":false, "is_process_started":false, "name":"absent"
+    }"#;
+    let observed = Info { target: slot(5) }
+        .reply(&succeeded(failed_import))
+        .unwrap();
+    assert_eq!(observed.state, SlotState::ImportFailed);
+    assert_eq!(observed.created.0, 1797275174596598);
+    survives_json(&observed);
+    let batch = succeeded(&format!(r#"{{"0": {STOPPED}, "5": {failed_import}}}"#));
+    let all = Info { target: AllSlots }.reply(&batch).unwrap();
+    let listed = Info {
+        target: Slots::new(slot(0), [slot(5)]),
+    }
+    .reply(&batch)
+    .unwrap();
+    assert_eq!(all, listed);
+    assert_eq!(all[&slot(5)], Ok(observed));
+    assert!(matches!(
+        Info { target: slot(4) }.reply(&succeeded(failed_import)),
+        Err(Fault::WrongSlot { .. })
+    ));
+    assert!(matches!(
+        Info { target: slot(5) }.reply(&succeeded(r#"{"errcode":60010}"#)),
+        Err(Fault::Manager {
+            code: ErrorCode::ImportFailed,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn running_slot_carries_its_endpoint_and_windows() {
     let reply = Info { target: slot(2) }.reply(&succeeded(RUNNING)).unwrap();
     let SlotState::Running(running) = &reply.state else {

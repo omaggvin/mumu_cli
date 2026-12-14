@@ -72,7 +72,9 @@ impl Target for SlotIndex {
         index: fn(&T) -> SlotIndex,
         one: impl Fn(Object) -> Result<T, Fault>,
     ) -> Result<T, Fault> {
-        about(*self, index, one(reply::whole(output)?)?)
+        let value = one(reply::object(reply::json(output)?)?)?;
+        reply::finished(output)?;
+        about(*self, index, value)
     }
 }
 
@@ -96,7 +98,10 @@ impl Target for Slots {
         output: &Output,
         one: impl Fn(Object) -> Result<T, Fault>,
     ) -> Result<PerSlot<T>, Fault> {
-        listed(self, output, |_, object| one(object))
+        listed(self, output, |object| {
+            reply::status(&object)?;
+            one(object)
+        })
     }
 
     fn named<T: Data>(
@@ -105,9 +110,7 @@ impl Target for Slots {
         index: fn(&T) -> SlotIndex,
         one: impl Fn(Object) -> Result<T, Fault>,
     ) -> Result<PerSlot<T>, Fault> {
-        listed(self, output, |slot, object| {
-            about(slot, index, one(object)?)
-        })
+        Ok(identified(listed(self, output, one)?, index))
     }
 }
 
@@ -130,13 +133,11 @@ impl Target for AllSlots {
     ) -> Result<Every<T>, Fault> {
         let object = reply::object(reply::json(output)?)?;
         if reply::is_keyed(&object) {
-            let slots = reply::addressed(output, object)?;
-            return Ok(Every::Slots(
-                slots
-                    .into_iter()
-                    .map(|(slot, answer)| (slot, answer.and_then(&one)))
-                    .collect(),
-            ));
+            return reply::addressed(output, object, |inner| {
+                reply::status(&inner)?;
+                one(inner)
+            })
+            .map(Every::Slots);
         }
         reply::status(&object)?;
         reply::finished(output)?;
@@ -151,22 +152,19 @@ impl Target for AllSlots {
     ) -> Result<PerSlot<T>, Fault> {
         let object = reply::object(reply::json(output)?)?;
         if reply::is_keyed(&object) {
-            let slots = reply::addressed(output, object)?;
-            return Ok(slots
-                .into_iter()
-                .map(|(slot, answer)| {
-                    let answer = answer
-                        .and_then(&one)
-                        .and_then(|value| about(slot, index, value));
-                    (slot, answer)
-                })
-                .collect());
+            return Ok(identified(reply::addressed(output, object, one)?, index));
         }
-        reply::status(&object)?;
-        reply::finished(output)?;
         let value = one(object)?;
+        reply::finished(output)?;
         Ok(BTreeMap::from([(index(&value), Ok(value))]))
     }
+}
+
+fn identified<T>(answers: PerSlot<T>, index: fn(&T) -> SlotIndex) -> PerSlot<T> {
+    answers
+        .into_iter()
+        .map(|(slot, answer)| (slot, answer.and_then(|value| about(slot, index, value))))
+        .collect()
 }
 
 fn about<T>(requested: SlotIndex, index: fn(&T) -> SlotIndex, value: T) -> Result<T, Fault> {
@@ -184,23 +182,20 @@ fn about<T>(requested: SlotIndex, index: fn(&T) -> SlotIndex, value: T) -> Resul
 fn listed<T>(
     slots: &Slots,
     output: &Output,
-    one: impl Fn(SlotIndex, Object) -> Result<T, Fault>,
+    one: impl Fn(Object) -> Result<T, Fault>,
 ) -> Result<PerSlot<T>, Fault> {
     let object = reply::object(reply::json(output)?)?;
     if slots.rest.is_empty() {
-        let answer = match reply::status(&object) {
-            Ok(_) => {
-                reply::finished(output)?;
-                one(slots.first, object)
-            }
-            Err(fault) => Err(fault),
-        };
+        let answer = one(object);
+        if answer.is_ok() {
+            reply::finished(output)?;
+        }
         return Ok(BTreeMap::from([(slots.first, answer)]));
     }
     reply::status(&object)?;
     let raw = Value::Object(object.clone());
     let requested: BTreeSet<SlotIndex> = slots.iter().copied().collect();
-    let mut answers = reply::addressed(output, object)?;
+    let mut answers = reply::addressed(output, object, one)?;
     if answers.keys().any(|slot| !requested.contains(slot)) {
         return Err(reply::malformed(
             "an answer about a slot that was not requested",
@@ -210,10 +205,7 @@ fn listed<T>(
     Ok(requested
         .into_iter()
         .map(|slot| {
-            let answer = match answers.remove(&slot) {
-                Some(answer) => answer.and_then(|object| one(slot, object)),
-                None => Err(Fault::Unanswered),
-            };
+            let answer = answers.remove(&slot).unwrap_or(Err(Fault::Unanswered));
             (slot, answer)
         })
         .collect())

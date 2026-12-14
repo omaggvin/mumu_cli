@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::{
     reply::{self, Object},
-    Command, Fault, Output, SlotIndex, Target,
+    Command, ErrorCode, Fault, Output, SlotIndex, Target,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +33,7 @@ pub struct UnixMicros(pub u64);
 #[serde(rename_all = "snake_case")]
 pub enum SlotState {
     Stopped,
+    ImportFailed,
     Running(Running),
 }
 
@@ -121,6 +122,13 @@ impl<T: Target> Command for Info<T> {
 }
 
 fn slot_info(object: Object) -> Result<SlotInfo, Fault> {
+    let failed_import = object.get("error_code").and_then(Value::as_i64)
+        == Some(ErrorCode::ImportFailed.wire())
+        && object.contains_key("index")
+        && !object.contains_key("errcode");
+    if !failed_import {
+        reply::status(&object)?;
+    }
     let raw = object.clone();
     let wire: Wire = reply::parsed(object)?;
     let unrecognized = |field: &str, value: &str| {
@@ -138,7 +146,15 @@ fn slot_info(object: Object) -> Result<SlotInfo, Fault> {
         .parse()
         .map_err(|_| unrecognized("index", &wire.index))?;
 
-    let state = if wire.is_process_started {
+    let state = if failed_import {
+        if wire.is_process_started || wire.is_android_started {
+            return Err(reply::malformed(
+                "failed import reported as running",
+                &Value::Object(raw),
+            ));
+        }
+        SlotState::ImportFailed
+    } else if wire.is_process_started {
         let boot = wire.player_state.ok_or_else(|| missing("player_state"))?;
         let boot = match boot.as_str() {
             "starting_vm" => Boot::StartingVm,
