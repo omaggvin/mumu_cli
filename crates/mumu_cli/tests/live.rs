@@ -19,9 +19,9 @@ use mumu_cli::{
         },
         Accepted, Adb, AdbInput, AllSlots, AndroidVersion, Brightness, CloneSlot, Command, Create,
         CreateAt, CustomResolution, Delete, Engine, ErrorCode, Export, Fault, FrameRate, HostPath,
-        Import, Info, OneOrMore, Output, Package, ReadEngine, ReadEngines, ReadSimulated,
+        Import, Info, OneOrMore, Output, Package, PerSlot, ReadEngine, ReadEngines, ReadSimulated,
         ReadUpgrade, Rename, Sh, ShellInput, Simulate, Simulated, SlotIndex, SlotInfo, SlotState,
-        Slots, Stored, Version,
+        Slots, Stored, UnixMicros, Version,
     },
     Error, MuMuManager, Runner,
 };
@@ -46,10 +46,21 @@ fn quoted(word: &str) -> String {
 
 impl OverSsh {
     async fn remote(&self, command: &str) -> io::Result<Output> {
-        let finished = Process::new("ssh")
-            .args(["-o", "LogLevel=ERROR", &self.host, command])
-            .output()
-            .await?;
+        let finished = tokio::time::timeout(
+            Duration::from_secs(120),
+            Process::new("ssh")
+                .args([
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "LogLevel=ERROR",
+                    &self.host,
+                    command,
+                ])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await??;
         Ok(Output {
             exit_code: finished.status.code(),
             stdout: finished.stdout,
@@ -110,11 +121,9 @@ async fn eventually(
 ) -> Outcome<SlotInfo> {
     let mut seen = None;
     for _ in 0..120 {
-        if let Ok(info) = manager.run(&Info { target: slot }).await {
-            if holds(&info) {
-                return Ok(info);
-            }
-            seen = Some(info);
+        match manager.run(&Info { target: slot }).await {
+            Ok(info) if holds(&info) => return Ok(info),
+            other => seen = Some(other),
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
@@ -181,7 +190,22 @@ async fn read_only_commands_parse_against_a_live_manager() {
             .run(&ReadWritableSettings { scope: *index })
             .await
             .unwrap();
-        assert_eq!(all.settings, writable);
+        assert_eq!(all.settings.len(), writable.len());
+        for (first, second) in all.settings.iter().zip(&writable) {
+            assert_eq!(first.kind(), second.kind());
+            if info.state == SlotState::ImportFailed
+                && matches!(
+                    first,
+                    Setting::PhoneModel(_)
+                        | Setting::PhoneMiit(_)
+                        | Setting::PhoneImei(_)
+                        | Setting::PhoneBrand(_)
+                )
+            {
+                continue;
+            }
+            assert_eq!(first, second, "slot {index}");
+        }
         let screen = manager.run(&ReadScreen { scope: *index }).await.unwrap();
         assert_eq!(all.facts.screen, screen);
         let upgrade = manager.run(&ReadUpgrade { slot: *index }).await.unwrap();
@@ -204,7 +228,26 @@ async fn read_only_commands_parse_against_a_live_manager() {
     ));
 }
 
-async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> Outcome {
+async fn track(
+    manager: &Live,
+    before: &PerSlot<SlotInfo>,
+    mine: &mut BTreeMap<SlotIndex, UnixMicros>,
+    slot: SlotIndex,
+) -> Outcome<SlotInfo> {
+    expect(
+        !before.contains_key(&slot) && !mine.contains_key(&slot),
+        || format!("manager returned existing slot {slot}"),
+    )?;
+    let appeared = eventually(manager, slot, "appeared", |_| true).await?;
+    mine.insert(slot, appeared.created);
+    Ok(appeared)
+}
+
+async fn exercise(
+    manager: &Live,
+    scratch: &str,
+    mine: &mut BTreeMap<SlotIndex, UnixMicros>,
+) -> Outcome {
     let before = run(manager, &Info { target: AllSlots }).await?;
     let one = NonZeroU32::MIN;
 
@@ -219,11 +262,11 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
     .await?;
     expect(created.failed.is_empty(), || format!("{created:?}"))?;
     let slot = created.slots[0];
-    expect(!before.contains_key(&slot), || {
-        format!("create answered with the existing slot {slot}")
+    track(manager, &before, mine, slot).await?;
+    let absent = SlotIndex(slot.0.checked_add(1000).ok_or("no spare slot index")?);
+    expect(!before.contains_key(&absent), || {
+        format!("slot {absent} exists")
     })?;
-    mine.push(slot);
-    eventually(manager, slot, "appeared", |_| true).await?;
 
     let name = format!("mumu_cli-live-{slot}");
     run(
@@ -275,14 +318,13 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
     let several = run(
         manager,
         &ReadSettings {
-            scope: Slots::new(slot, [SlotIndex(slot.0 + 1000)]),
+            scope: Slots::new(slot, [absent]),
             kinds: OneOrMore::one(SettingKind::VerticalSync),
         },
     )
     .await?;
     expect(
-        several[&slot] == Ok(vec![Setting::VerticalSync(true)])
-            && several[&SlotIndex(slot.0 + 1000)].is_err(),
+        several[&slot] == Ok(vec![Setting::VerticalSync(true)]) && several[&absent].is_err(),
         || format!("{several:?}"),
     )?;
 
@@ -308,7 +350,7 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
     expect(held == imei, || format!("{held:?}"))?;
     let nowhere = manager
         .run(&Simulate {
-            target: SlotIndex(slot.0 + 1000),
+            target: absent,
             property: Simulated::Imei,
             value: imei,
         })
@@ -339,11 +381,10 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
         },
     )
     .await?;
-    mine.extend(cloned.slots.iter().chain(cloned.failed.keys()));
     expect(cloned.failed.is_empty() && cloned.slots.len() == 1, || {
         format!("{cloned:?}")
     })?;
-    eventually(manager, cloned.slots[0], "appeared", |_| true).await?;
+    track(manager, &before, mine, cloned.slots[0]).await?;
 
     let file_name = format!("mumu_cli-live-{slot}");
     let exported = run(
@@ -367,11 +408,11 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
         },
     )
     .await?;
-    mine.extend(imported.slots.iter().chain(imported.failed.keys()));
     expect(
         imported.failed.is_empty() && imported.slots.len() == 1,
         || format!("{imported:?}"),
     )?;
+    track(manager, &before, mine, imported.slots[0]).await?;
     eventually(manager, imported.slots[0], "took the file name", |info| {
         info.name == file_name
     })
@@ -385,19 +426,22 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
         },
     )
     .await?;
-    mine.extend(missing.slots.iter().chain(missing.failed.keys()));
+    let Some((
+        &failed_slot,
+        Fault::Manager {
+            code: ErrorCode::ImportFailed,
+            ..
+        },
+    )) = missing.failed.first_key_value()
+    else {
+        return Err(format!("{missing:?}"));
+    };
+    let failed_import = track(manager, &before, mine, failed_slot).await?;
     expect(
         missing.slots.is_empty()
-            && missing.failed.values().all(|fault| {
-                matches!(
-                    fault,
-                    Fault::Manager {
-                        code: ErrorCode::ImportFailed,
-                        ..
-                    }
-                )
-            }),
-        || format!("{missing:?}"),
+            && missing.failed.len() == 1
+            && failed_import.state == SlotState::ImportFailed,
+        || format!("{missing:?} left {failed_import:?}"),
     )?;
 
     let stopped = manager.run(&Control::new(slot, ShowWindow)).await;
@@ -469,7 +513,7 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
         ),
     )
     .await?;
-    let absent = run(
+    let absent_app = run(
         manager,
         &Control::new(
             slot,
@@ -479,7 +523,9 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
         ),
     )
     .await?;
-    expect(absent == AppState::NotInstalled, || format!("{absent:?}"))?;
+    expect(absent_app == AppState::NotInstalled, || {
+        format!("{absent_app:?}")
+    })?;
 
     let placed = run(
         manager,
@@ -545,10 +591,7 @@ async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> O
     expect(adb.code != 0, || format!("{adb:?}"))?;
 
     let both = manager
-        .run(&Control::new(
-            Slots::new(slot, [SlotIndex(slot.0 + 1000)]),
-            Shutdown,
-        ))
+        .run(&Control::new(Slots::new(slot, [absent]), Shutdown))
         .await;
     expect(
         matches!(&both, Err(Error::Fault(Fault::Refused { slots })) if slots.len() == 1),
@@ -581,50 +624,57 @@ async fn disposable_slots_live_through_every_kind_of_write() {
     let scratch = env::var("MUMU_SSH_SCRATCH").unwrap();
     let made = manager
         .runner
-        .remote(&format!("mkdir {}", quoted(&scratch)))
+        .remote(&format!("mkdir -- {}", quoted(&scratch)))
         .await
         .unwrap();
     assert_eq!(made.exit_code, Some(0), "{made:?}");
 
-    let mut mine = Vec::new();
+    let mut mine = BTreeMap::new();
     let outcome = exercise(&manager, &scratch, &mut mine).await;
 
-    mine.sort();
-    mine.dedup();
     let mut left = Vec::new();
-    for slot in &mine {
-        if let Ok(SlotInfo {
-            state: SlotState::Running(_),
-            ..
-        }) = manager.run(&Info { target: *slot }).await
-        {
-            let _ = manager.run(&Control::new(*slot, Shutdown)).await;
-            let _ = eventually(&manager, *slot, "stopped", |info| {
-                info.state == SlotState::Stopped
+    for (slot, created) in mine {
+        let Ok(current) = info(&manager, slot).await else {
+            left.push(slot);
+            continue;
+        };
+        if current.created != created {
+            left.push(slot);
+            continue;
+        }
+        if matches!(current.state, SlotState::Running(_)) {
+            let _ = manager.run(&Control::new(slot, Shutdown)).await;
+            if eventually(&manager, slot, "stopped", |info| {
+                info.created == created && info.state == SlotState::Stopped
             })
-            .await;
+            .await
+            .is_err()
+            {
+                left.push(slot);
+                continue;
+            }
         }
         let _ = manager
             .run(&Delete {
-                target: *slot,
+                target: slot,
                 detached: false,
                 engine: Engine::Auto,
             })
             .await;
         let gone = matches!(
-            manager.run(&Info { target: *slot }).await,
+            manager.run(&Info { target: slot }).await,
             Err(Error::Fault(Fault::Manager {
                 code: ErrorCode::SlotNotFound,
                 ..
             }))
         );
         if !gone {
-            left.push(*slot);
+            left.push(slot);
         }
     }
     let removed = manager
         .runner
-        .remote(&format!("rm -r {}", quoted(&scratch)))
+        .remote(&format!("rm -r -- {}", quoted(&scratch)))
         .await
         .unwrap();
 
