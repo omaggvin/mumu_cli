@@ -1,5 +1,3 @@
-use std::{cell::RefCell, collections::BTreeSet};
-
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -76,20 +74,11 @@ pub struct Sizes<T> {
 
 pub(crate) struct Reader<'a> {
     values: &'a Object,
-    read: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(values: &'a Object) -> Self {
-        Self {
-            values,
-            read: RefCell::new(BTreeSet::new()),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn consulted(self) -> BTreeSet<String> {
-        self.read.into_inner()
+        Self { values }
     }
 
     fn has(&self, key: &str) -> bool {
@@ -97,7 +86,6 @@ impl<'a> Reader<'a> {
     }
 
     fn text(&self, key: &str) -> Result<&'a str, Fault> {
-        self.read.borrow_mut().insert(key.to_owned());
         wire::value(self.values, key)
     }
 

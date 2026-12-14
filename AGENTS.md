@@ -53,7 +53,7 @@ Settings:
 - `cargo verus verify -p mumu_protocol --fwd-verus-args-to roots -- --no-cheating`, with the Verus release matching the pinned `vstd` version (0.2026.11.29, Rust 1.100.0).
 - `MUMU_SSH_HOST=<host> MUMU_SSH_MANAGER=<path> cargo test -p mumu_cli --test live -- --ignored the_help read_only` compares the live `--help` pages and setting keys with `tests/fixtures/<version>/` and runs read-only commands.
 - Adding `MUMU_SSH_SCRATCH=<new host directory>` and the filter `disposable` runs the write test: it creates, drives and deletes its own slots and that directory, and needs a POSIX shell behind ssh.
-- The unit tests in `setting/command.rs` fail when a setting key has no type.
+- `tests/settings.rs` checks writable keys against manager metadata and feeds malformed values to the read-only fields.
 - Typed from help alone, never run live: `sort`, `driver`, `log`, `main launch` / `close` / `kill`, `main engine install` / `cancel`, a real `upgrade`, global setting writes, `setting --vmindex all`, and network bridging.
 
 ## Verus

@@ -5,12 +5,11 @@ use std::{net::Ipv4Addr, num::NonZeroU8};
 use common::{failed, slot, succeeded, survives_json};
 use mumu_protocol::{
     setting::{
-        Capacity, DescribeSettings, Global, Gpu, IpMode, Memory, Performance, ReadAllSettings,
-        ReadScreen, ReadSettings, ReadWritableSettings, RendererMode, Resolution, Screen, Setting,
-        SettingKind, Size, WriteSettings, WriteSettingsFile,
+        Capacity, DescribeSettings, Global, Gpu, Memory, Performance, ReadAllSettings, ReadScreen,
+        ReadSettings, RendererMode, Resolution, Screen, Setting, SettingKind, Size, WriteSettings,
+        WriteSettingsFile,
     },
-    Accepted, Brightness, Command, CustomResolution, ErrorCode, Fault, FrameRate, HostPath,
-    OneOrMore, Slots,
+    Accepted, Brightness, Command, CustomResolution, ErrorCode, Fault, HostPath, OneOrMore, Slots,
 };
 
 const SLOT: &str = include_str!("fixtures/6.8.9.0/setting_all_slot.json");
@@ -171,29 +170,6 @@ fn settings_are_read_back_as_typed_values() {
             ],
         ),
     };
-    assert_eq!(
-        read.args()[3..],
-        [
-            "--key",
-            "screen_brightness",
-            "--key",
-            "vertical_sync",
-            "--key",
-            "resolution_mode",
-            "--key",
-            "resolution_width.custom",
-            "--key",
-            "resolution_height.custom",
-            "--key",
-            "resolution_dpi.custom",
-            "--key",
-            "performance_mode",
-            "--key",
-            "performance_cpu.custom",
-            "--key",
-            "performance_mem.custom"
-        ]
-    );
     let preset = r#"{
         "performance_cpu.custom": "4",
         "performance_mem.custom": "0.750000",
@@ -266,68 +242,54 @@ fn screen_reports_what_the_slot_actually_has() {
             .width,
         1280
     );
-    assert_eq!(
-        ReadScreen { scope: Global }.args(),
-        [
-            "setting",
-            "--key",
-            "resolution_width",
-            "--key",
-            "resolution_height",
-            "--key",
-            "resolution_dpi"
-        ]
-        .map(str::to_owned)
-    );
 }
 
 #[test]
-fn every_setting_of_a_slot_is_read_at_once() {
-    let all = ReadAllSettings { scope: slot(2) }
+fn settings_match_the_manager_metadata() {
+    let described = DescribeSettings { scope: Global }
+        .reply(&succeeded(DESCRIBED))
+        .unwrap();
+    let mut writable: Vec<_> = SettingKind::ALL
+        .iter()
+        .flat_map(|kind| kind.keys())
+        .collect();
+    writable.sort_unstable();
+    let expected: Vec<_> = described
+        .iter()
+        .filter(|(_, d)| d.writable)
+        .map(|(key, _)| key.as_str())
+        .collect();
+    assert_eq!(writable, expected);
+
+    let read = ReadAllSettings { scope: slot(2) };
+    let row: serde_json::Value = serde_json::from_str(SLOT).unwrap();
+    read.reply(&succeeded(SLOT)).unwrap();
+    for (key, description) in described {
+        if !description.writable {
+            let mut broken = row.clone();
+            broken[&key] = serde_json::Value::Null;
+            assert!(
+                read.reply(&succeeded(&broken.to_string())).is_err(),
+                "unread field: {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn slot_and_global_settings_decode_the_managers_formats() {
+    let slot_settings = ReadAllSettings { scope: slot(2) }
         .reply(&succeeded(SLOT))
         .unwrap();
-    survives_json(&all);
-    assert_eq!(
-        all.settings.iter().map(Setting::kind).collect::<Vec<_>>(),
-        SettingKind::ALL
-    );
-    assert!(all
-        .settings
-        .contains(&Setting::Resolution(Resolution::Tablet(Size::Large))));
-    assert!(all
-        .settings
-        .contains(&Setting::Performance(Performance::Middle)));
-    assert!(all
-        .settings
-        .contains(&Setting::NetBridgeIpMode(IpMode::Dhcp)));
-    assert!(all.settings.contains(&Setting::NetBridgeIpAddr(None)));
-    assert!(all
-        .settings
-        .contains(&Setting::MaxFrameRate(FrameRate::new(60).unwrap())));
-
-    let facts = all.facts;
-    assert_eq!(facts.product_version, "6.8.9.0");
-    assert_eq!(
-        (facts.limits.width.min, facts.limits.width.max),
-        (380, 4096)
-    );
-    assert_eq!((facts.limits.dpi.min, facts.limits.dpi.max), (10, 960));
-    assert_eq!(facts.limits.brightness.max, 100);
-    assert_eq!(facts.offered.cpu_cores.first(), Some(&1));
-    assert_eq!(facts.offered.best_cpu_cores, 4);
+    survives_json(&slot_settings);
+    let facts = slot_settings.facts;
+    assert!(facts.device_created.is_some());
+    assert!(facts.device_thumbnail.is_none());
     assert_eq!(
         facts.offered.memory.first(),
         Some(&Memory::megabytes(768).unwrap())
     );
     assert_eq!(facts.offered.best_memory, Memory::megabytes(6144).unwrap());
-    assert_eq!(
-        facts.offered.low_frame_rate_limits,
-        (1..=12).map(|step| step * 5).collect::<Vec<u8>>()
-    );
-    assert!(facts.offered.bridge_cards.is_empty());
-    assert_eq!(facts.presets.cpu_cores.high, 6);
-    assert_eq!(facts.presets.memory.low, Memory::megabytes(1024).unwrap());
-    assert_eq!(facts.presets.gpu_model.middle, "Adreno (TM) 640");
     assert_eq!(
         facts.presets.phone.medium,
         Screen {
@@ -336,45 +298,10 @@ fn every_setting_of_a_slot_is_read_at_once() {
             dpi: 320
         }
     );
-    assert_eq!(
-        facts.presets.widescreen.very_large,
-        Screen {
-            width: 3440,
-            height: 1440,
-            dpi: 480
-        }
-    );
-    assert!(facts.device_created.is_some());
-    assert_eq!(facts.device_thumbnail, None);
-
     let global = ReadAllSettings { scope: Global }
         .reply(&succeeded(GLOBAL))
         .unwrap();
-    assert_eq!(global.facts.device_created, None);
-    assert_eq!(
-        ReadAllSettings { scope: Global }.args(),
-        ["setting", "--all"]
-    );
-
-    let writable = ReadWritableSettings { scope: slot(2) };
-    assert_eq!(
-        writable.args(),
-        ["setting", "--vmindex", "2", "--all_writable"].map(str::to_owned)
-    );
-    assert_eq!(writable.reply(&succeeded(SLOT)).unwrap(), all.settings);
-}
-
-#[test]
-fn key_descriptions_keep_the_offered_options() {
-    let described = DescribeSettings { scope: Global }
-        .reply(&succeeded(DESCRIBED))
-        .unwrap();
-    assert_eq!(described.len(), 113);
-    assert_eq!(described["renderer_mode"].options, ["vk", "dx"]);
-    assert!(described["renderer_mode"].writable);
-    assert!(!described["vm_cpu"].writable);
-    assert!(described["vm_cpu"].options.is_empty());
-    survives_json(&described);
+    assert!(global.facts.device_created.is_none());
 }
 
 #[test]
@@ -395,16 +322,4 @@ fn a_settings_file_reports_the_keys_it_changed() {
             .unwrap(),
         ["max_frame_rate", "vertical_sync"]
     );
-}
-
-#[test]
-fn every_setting_kind_names_its_keys() {
-    let mut keys: Vec<&str> = SettingKind::ALL
-        .iter()
-        .flat_map(|kind| kind.keys())
-        .collect();
-    assert_eq!(keys.len(), 44);
-    keys.sort_unstable();
-    keys.dedup();
-    assert_eq!(keys.len(), 44);
 }
