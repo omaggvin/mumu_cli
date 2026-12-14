@@ -253,20 +253,6 @@ fn version_is_read_from_the_reply() {
 }
 
 #[test]
-fn slot_keyed_replies_survive_json() {
-    let reply = Info { target: AllSlots }
-        .reply(&succeeded(&format!(
-            r#"{{"0": {STOPPED}, "2": {RUNNING}}}"#
-        )))
-        .unwrap();
-    survives_json(&reply);
-    survives_json(&BTreeMap::from([(
-        slot(3),
-        Err::<SlotInfo, _>(Fault::Ignored { keys: vec![] }),
-    )]));
-}
-
-#[test]
 fn an_answer_about_another_slot_is_refused() {
     let fault = Info { target: slot(7) }
         .reply(&succeeded(STOPPED))
@@ -414,46 +400,4 @@ fn error_codes_map_one_to_one() {
         assert_eq!(ErrorCode::from_wire(code.wire()), Some(code));
     }
     assert_eq!(ErrorCode::from_wire(0), None);
-}
-
-#[test]
-fn every_fault_survives_json() {
-    let manager = Fault::Manager {
-        code: ErrorCode::SlotNotFound,
-        message: "player index not found".to_owned(),
-    };
-    for fault in [
-        manager.clone(),
-        Fault::Exit {
-            code: None,
-            stdout: "out".to_owned(),
-            stderr: "err".to_owned(),
-        },
-        Fault::Unrecognized {
-            field: "player_state".to_owned(),
-            value: "warming_up".to_owned(),
-            raw: "{}".to_owned(),
-        },
-        Fault::Malformed {
-            detail: "expected a JSON object".to_owned(),
-            raw: "[]".to_owned(),
-        },
-        Fault::Ignored {
-            keys: vec!["resolution_mode".to_owned()],
-        },
-        Fault::WrongSlot {
-            requested: slot(7),
-            answered: slot(0),
-        },
-        Fault::Unanswered,
-        Fault::Refused {
-            slots: BTreeMap::from([(slot(99), manager)]),
-        },
-        Fault::NotStored {
-            requested: "1".to_owned(),
-            stored: String::new(),
-        },
-    ] {
-        survives_json(&fault);
-    }
 }

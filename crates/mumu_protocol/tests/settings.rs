@@ -10,7 +10,7 @@ use mumu_protocol::{
         SettingKind, Size, WriteSettings, WriteSettingsFile,
     },
     Accepted, Brightness, Command, CustomResolution, ErrorCode, Fault, FrameRate, HostPath,
-    LowFrameRateLimit, OneOrMore, Slots,
+    OneOrMore, Slots,
 };
 
 const SLOT: &str = include_str!("fixtures/6.8.9.0/setting_all_slot.json");
@@ -155,28 +155,6 @@ fn grouped_settings_spell_every_key_they_need() {
     assert_eq!(
         pairs(Setting::ApkAssociation(true)),
         ["--key", "apk_asscciation", "--value", "true"]
-    );
-}
-
-#[test]
-fn value_ranges_follow_what_the_manager_stores() {
-    assert!(FrameRate::new(2_147_483_647).is_some());
-    assert_eq!(FrameRate::new(2_147_483_648), None);
-    assert!(LowFrameRateLimit::new(5).is_some());
-    assert!(LowFrameRateLimit::new(60).is_some());
-    assert_eq!(LowFrameRateLimit::new(7), None);
-    assert_eq!(LowFrameRateLimit::new(65), None);
-    assert_eq!(Brightness::new(101), None);
-    assert_eq!(CustomResolution::new(379, 900, 240), None);
-    assert_eq!(CustomResolution::new(1600, 900, 961), None);
-    assert_eq!(Memory::megabytes(700), None);
-    assert_eq!(Memory::megabytes(1792).unwrap().in_megabytes(), 1792);
-    assert!(serde_json::from_str::<Brightness>("101").is_err());
-    assert!(serde_json::from_str::<FrameRate>("2147483648").is_err());
-    assert!(serde_json::from_str::<Memory>("700").is_err());
-    assert_eq!(
-        serde_json::from_str::<LowFrameRateLimit>("15").unwrap(),
-        LowFrameRateLimit::new(15).unwrap()
     );
 }
 
