@@ -12,10 +12,12 @@ pub(crate) fn text(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn json(output: &Output) -> Result<Value, Fault> {
-    let text = text(&output.stdout);
-    serde_json::from_str(&text).map_err(|error| Fault::Malformed {
+    if output.exit_code.is_none() {
+        return Err(exit(output));
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| Fault::Malformed {
         detail: error.to_string(),
-        raw: text,
+        raw: text(&output.stdout),
     })
 }
 
@@ -54,14 +56,19 @@ pub(crate) fn acknowledgment(object: Object) -> Result<Accepted, Fault> {
 }
 
 pub(crate) fn status(object: &Object) -> Result<Option<Accepted>, Fault> {
-    let code = ["errcode", "error_code"]
-        .iter()
-        .find_map(|key| object.get(*key));
-    let Some(code) = code else {
-        return Ok(None);
+    let (field, code) = match (object.get("errcode"), object.get("error_code")) {
+        (Some(a), Some(b)) if a != b => {
+            return Err(malformed(
+                "conflicting status codes",
+                &Value::Object(object.clone()),
+            ));
+        }
+        (Some(code), _) => ("errcode", code),
+        (_, Some(code)) => ("error_code", code),
+        _ => return Ok(None),
     };
     let Some(code) = code.as_i64() else {
-        return Err(unrecognized("errcode", code, object));
+        return Err(unrecognized(field, code, object));
     };
     if code == 0 {
         return Ok(Some(Accepted));
@@ -75,7 +82,7 @@ pub(crate) fn status(object: &Object) -> Result<Option<Accepted>, Fault> {
     match ErrorCode::from_wire(code) {
         Some(code) => Err(Fault::Manager { code, message }),
         None => Err(Fault::Unrecognized {
-            field: "errcode".to_owned(),
+            field: field.to_owned(),
             value: code.to_string(),
             raw: Value::Object(object.clone()).to_string(),
         }),
@@ -95,11 +102,16 @@ pub(crate) fn keyed<T>(
 ) -> Result<PerSlot<T>, Fault> {
     let mut slots = BTreeMap::new();
     for (key, value) in object {
-        let index = key
-            .parse::<SlotIndex>()
-            .map_err(|_| malformed("a slot key that is no index", &Value::String(key)))?;
+        let Ok(index) = key.parse::<SlotIndex>() else {
+            return Err(malformed("invalid slot index", &Value::String(key)));
+        };
         let answer = self::object(value).and_then(&one);
-        slots.insert(index, answer);
+        if slots.insert(index, answer).is_some() {
+            return Err(malformed(
+                &format!("multiple answers for slot {index}"),
+                &Value::String(key),
+            ));
+        }
     }
     if slots.values().all(Result::is_ok) {
         finished(output)?;
