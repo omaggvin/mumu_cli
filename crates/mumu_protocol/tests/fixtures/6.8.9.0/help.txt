@@ -1,0 +1,846 @@
+# adb exit=0
+
+OVERVIEW: Run adb cmd for players.
+
+USAGE: adb [--vmindex <vmindex>] [--cmd <cmd>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -c, --cmd <cmd>                    Command line arguments.
+
+    Discussion:
+    1. connect: Connect adb to player. 
+        == adb connect <host>:<ip>
+    2. disconnect: Disconnect adb to player. 
+        == adb disconnect <host>:<ip>
+    3. "getprop ro.opengles.version": Get android system props in player. 
+        == adb -s <host>:<ip> shell getprop ro.opengles.version
+    4. "setprop ro.opengles.version xxx": Set android system props in player. 
+        == adb -s <host>:<ip> shell setprop ro.opengles.version xxx
+    5. "input_text xxx": Input text to player.
+        == adb -s <host>:<ip> shell input text xxx
+    6. Input keyevent to player:
+        go_back == adb -s <host>:<ip> shell input keyevent 4
+        go_home == adb -s <host>:<ip> shell input keyevent 3
+        go_task == adb -s <host>:<ip> shell input keyevent 187
+        key_delete == adb -s <host>:<ip> shell input keyevent 67
+        key_enter == adb -s <host>:<ip> shell input keyevent 66
+        key_space == adb -s <host>:<ip> shell input keyevent 62
+        volume_up == adb -s <host>:<ip> shell input keyevent 25
+        volume_down == adb -s <host>:<ip> shell input keyevent 24
+        volume_mute == adb -s <host>:<ip> shell input keyevent 164
+
+# clone exit=0
+
+OVERVIEW: Clone players. (alias: copy)
+
+USAGE: clone [--vmindex <vmindex>] [--number <number>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -n, --number <number>              Number of action run.
+
+# control exit=127
+
+OVERVIEW: Control players.
+
+USAGE: control [--vmindex <vmindex>] [--version <android_version>] <subcommand>
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -ver, --version <android_version>  Android engine version: auto, 12, or 15.
+
+SUBCOMMANDS:
+  launch                             Launch players.
+  shutdown                           Shutdown players.
+  restart                            Restart players.
+  show_window                        Show player windows.
+  hide_window                        Hide player windows.
+  layout_window                      Layout player windows position and size.
+  app                                Control app in players.
+  tool                               Control toolbar in players.
+  shortcut                           Control shortcut in players.
+
+# control app exit=127
+
+OVERVIEW: Control app in players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} app <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  install                            Install app in players.
+  uninstall                          Uninstall app in players.
+  launch                             Launch app in players.
+  close                              Close app in players.
+  info                               Get app info in players.
+
+# control app close exit=0
+
+OVERVIEW: Close app in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} app} close [--package <package>]
+
+ARGUMENTS:
+  -pkg, --package <package>          App package bundle id.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control app info exit=0
+
+OVERVIEW: Get app info in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} app} info [--package <package>] [--installed]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -pkg, --package <package>          App package bundle id.
+  -i, --installed                    List installed app info.
+
+# control app install exit=0
+
+OVERVIEW: Install app in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} app} install [--apk <apk>]
+
+ARGUMENTS:
+  -apk, --apk <apk>                  The .apk/apks/xapk file path.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control app launch exit=0
+
+OVERVIEW: Launch app in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} app} launch [--package <package>]
+
+ARGUMENTS:
+  -pkg, --package <package>          App package bundle id.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control app uninstall exit=0
+
+OVERVIEW: Uninstall app in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} app} uninstall [--package <package>]
+
+ARGUMENTS:
+  -pkg, --package <package>          App package bundle id.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control hide_window exit=0
+
+OVERVIEW: Hide player windows.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} hide_window
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control launch exit=0
+
+OVERVIEW: Launch players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} launch [--package <package>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -pkg, --package <package>          App package bundle id.
+
+# control layout_window exit=0
+
+OVERVIEW: Layout player windows position and size.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} layout_window [--pos_x <pos_x>] [--pos_y <pos_y>] [--size_w <size_w>] [--size_h <size_h>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -px, --pos_x <pos_x>               The X-axis of window position, screen left is zero.
+  -py, --pos_y <pos_y>               The Y-axis of window position, screen top is zero.
+  -sw, --size_w <size_w>             Width of window size.
+  -sh, --size_h <size_h>             Height of window size.
+
+# control restart exit=0
+
+OVERVIEW: Restart players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} restart
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control shortcut exit=127
+
+OVERVIEW: Control shortcut in players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} shortcut <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  create                             Create shortcut in desktop for players.
+  delete                             Delete shortcut in desktop for players.
+
+# control shortcut create exit=0
+
+OVERVIEW: Create shortcut in desktop for players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} shortcut} create [--name <name>] [--icon <icon>] [--package <package>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -n, --name <name>                  Name of shortcut.
+  -i, --icon <icon>                  Icon path of shortcut.
+  -pkg, --package <package>          App package bundle id.
+
+# control shortcut delete exit=0
+
+OVERVIEW: Delete shortcut in desktop for players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} shortcut} delete
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control show_window exit=0
+
+OVERVIEW: Show player windows.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} show_window
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control shutdown exit=0
+
+OVERVIEW: Shutdown players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} shutdown
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control tool exit=127
+
+OVERVIEW: Control toolbar in players.
+
+USAGE: {control [--vmindex <vmindex>] [--version <android_version>]} tool <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  func                               Trigger toolbar function in players.
+  cmd                                Run toolbar cmd in players.
+  downcpu                            Set CPU execute cap in players.
+  location                           Update location in players.
+  gyro                               Change gravity sensing in players.
+
+# control tool cmd exit=0
+
+OVERVIEW: Run toolbar cmd in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} tool} cmd [--text <text>] [--cmd <cmd>]
+
+ARGUMENTS:
+  -t, --text <text>                  Input text for toolbar cmd.
+  -c, --cmd <cmd>                    Command line arguments for toolbar cmd.
+
+    Discussion:
+    1. "input tap 400 300": tap (400, 300) in player. 
+    2. "input swipe 300 400 500 400 100": swipe 100ms from (300, 400) to (500, 400) in player.
+    3. "input swipe 300 400 300 400 900": long press 900ms (300, 400) in player.
+    4. "input_text": input text with --text argment in player.
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control tool downcpu exit=0
+
+OVERVIEW: Set CPU execute cap in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} tool} downcpu [--cap <cap>]
+
+ARGUMENTS:
+  -c, --cap <cap>                    CPU execute cap, limit in [1, 100].
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control tool func exit=0
+
+OVERVIEW: Trigger toolbar function in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} tool} func [--name <name>]
+
+ARGUMENTS:
+  -n, --name <name>                  Name of Toolbar function.
+
+    Discussion:
+    1.  rotate: trigger toolbar function to rotate window.
+    2.  go_home: trigger toolbar function to go home.
+    3.  go_back: trigger toolbar function to go back.
+    4.  top_most: trigger toolbar function to top most window.
+    5.  fullscreen: trigger toolbar function to fullscreen window.
+    6.  shake: trigger toolbar function to shake window.
+    7.  screenshot: trigger toolbar function to screenshot.
+    8.  volume_up: trigger toolbar function to volume up.
+    9.  volume_down: trigger toolbar function to volume down.
+    10. volume_mute: trigger toolbar function to volume mute.
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control tool gyro exit=0
+
+OVERVIEW: Change gravity sensing in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} tool} gyro [--gyro_x <gyro_x>] [--gyro_y <gyro_y>] [--gyro_z <gyro_z>]
+
+ARGUMENTS:
+  -gx, --gyro_x <gyro_x>             The X-axis of gravity sensing.
+  -gy, --gyro_y <gyro_y>             The Y-axis of gravity sensing.
+  -gz, --gyro_z <gyro_z>             The Z-axis of gravity sensing.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# control tool location exit=0
+
+OVERVIEW: Update location in players.
+
+USAGE: {{control [--vmindex <vmindex>] [--version <android_version>]} tool} location [--longitude <longitude>] [--latitude <latitude>]
+
+ARGUMENTS:
+  -lon, --longitude <longitude>      Longitude of location, limit in [-180, 180]
+  -lat, --latitude <latitude>        Latitude of location, limit in [-90, 90]
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# create exit=0
+
+OVERVIEW: Create players.
+
+USAGE: create [--vmindex <vmindex>] [--number <number>] [--mini] [--version <android_version>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+  -n, --number <number>              Number of action run.
+  -m, --mini                         Set mini disk mode for data disk.
+  -ver, --version <android_version>  Android engine version: auto, 12, or 15.
+
+# delete exit=0
+
+OVERVIEW: Delete players.
+
+USAGE: delete [--vmindex <vmindex>] [--version <android_version>] [--no_wait]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -ver, --version <android_version>  Android engine version: auto, 12, or 15.
+  --no_wait                          Do not wait for player deletion to finish.
+
+# driver exit=0
+
+OVERVIEW: Manage player drivers.
+
+USAGE: driver <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  install                            Install driver for players.
+  uninstall                          Uninstall driver for players.
+
+# driver install exit=0
+
+OVERVIEW: Install driver for players.
+
+USAGE: {driver} install [--name <name>]
+
+ARGUMENTS:
+  -n, --name <name>                  Driver name. (values: lwf)
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# driver uninstall exit=0
+
+OVERVIEW: Uninstall driver for players.
+
+USAGE: {driver} uninstall [--name <name>]
+
+ARGUMENTS:
+  -n, --name <name>                  Driver name. (values: lwf)
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# export exit=0
+
+OVERVIEW: Export players as .mumudata files.
+
+USAGE: export [--vmindex <vmindex>] [--dir <dir>] [--name <name>] [--zip] [--version <android_version>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+  -d, --dir <dir>                    The .mumudata file directory.
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -n, --name <name>                  The .mumudata file name.
+  -z, --zip                          Use compressed file format.
+  -ver, --version <android_version>  Android engine version: auto, 12, or 15.
+
+# import exit=0
+
+OVERVIEW: Import .mumudata files.
+
+USAGE: import [--path <path>] [--number <number>] [--version <android_version>]
+
+ARGUMENTS:
+  -p, --path <path>                  The .mumudata file path. ((one/more)) 
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -n, --number <number>              Number of action run.
+  -ver, --version <android_version>  Android engine version: auto, 12, or 15.
+
+# info exit=0
+
+OVERVIEW: Get players info.
+
+USAGE: info [--vmindex <vmindex>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# log exit=0
+
+OVERVIEW: Control manager log.
+
+USAGE: log <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  on                                 Log on for manager.
+  off                                Log off for manager.
+
+# log off exit=0
+
+OVERVIEW: Log off for manager.
+
+USAGE: {log} off
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# log on exit=0
+
+OVERVIEW: Log on for manager.
+
+USAGE: {log} on
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# main exit=0
+
+OVERVIEW: Control main application.
+
+USAGE: main <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  launch                             Launch main application.
+  close                              Close main application.
+  kill                               Kill main application.
+  engine                             Control Android engine.
+
+# main close exit=0
+
+OVERVIEW: Close main application.
+
+USAGE: {main} close
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# main engine exit=0
+
+OVERVIEW: Control Android engine.
+
+USAGE: {main} engine <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  install                            Install Android engine.
+  cancel                             Cancel Android engine install download.
+  state                              Get Android engine state.
+
+# main engine cancel exit=0
+
+OVERVIEW: Cancel Android engine install download.
+
+USAGE: {{main} engine} cancel [--version <version>]
+
+ARGUMENTS:
+  -ver, --version <version>          Android engine version.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# main engine install exit=0
+
+OVERVIEW: Install Android engine.
+
+USAGE: {{main} engine} install [--version <version>] [--extra <extra>] [--debug]
+
+ARGUMENTS:
+  -ver, --version <version>          Android engine version.
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -e, --extra <extra>                Extra engine install json.
+  --debug                            Simulate Android engine install flow.
+
+# main engine state exit=0
+
+OVERVIEW: Get Android engine state.
+
+USAGE: {{main} engine} state [--version <version>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -ver, --version <version>          Android engine version.
+
+# main kill exit=0
+
+OVERVIEW: Kill main application.
+
+USAGE: {main} kill
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# main launch exit=0
+
+OVERVIEW: Launch main application.
+
+USAGE: {main} launch [--params <params>] [--admin]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -p, --params <params>              Params for main launch.
+  --admin                            Launch main as admin.
+
+# rename exit=0
+
+OVERVIEW: Rename players.
+
+USAGE: rename [--vmindex <vmindex>] [--name <name>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+  -n, --name <name>                  Player name.
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+#  exit=127
+
+OVERVIEW: A utility for control mumu player.
+
+USAGE: <subcommand>
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+SUBCOMMANDS:
+  version                            Get player version.
+  info                               Get players info.
+  create                             Create players.
+  clone                              Clone players. (alias: copy)
+  upgrade                            Upgrade player Android version.
+  delete                             Delete players.
+  rename                             Rename players.
+  import                             Import .mumudata files.
+  export                             Export players as .mumudata files.
+  control                            Control players.
+  setting                            Config players.
+  adb                                Run adb cmd for players.
+  simulation                         Change simulated properties in players.
+  sort                               Layout player windows to sort.
+  driver                             Manage player drivers.
+  log                                Control manager log.
+  sh                                 Run player shell.
+  main                               Control main application.
+
+# setting exit=0
+
+OVERVIEW: Config players.
+
+USAGE: setting [--vmindex <vmindex>] [--key <key>] [--value <value>] [--all] [--all_writable] [--info] [--path <path>]
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -v, --vmindex <vmindex>            The index of target player. (If not specified, global setting will be set.)
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+  -k, --key <key>                    Key of player setting. ((one/more)) 
+
+    Discussion:
+    1. Select a key for player setting: 
+        --key key
+    2. Select multi keys for player setting: 
+        --key key1 --key key2 --key key3 ...
+
+  -val, --value <value>              Value of player setting key. ((one/more)) 
+
+    Discussion:
+    1. Set a value for a setting key: 
+        --key key --value value
+    2. Set a empty value for a setting key: 
+        --key key --value __null__
+    3. Set multi values for multi setting keys: 
+        --key key1 --value value1 --key key2 --value value2 ...
+
+  -a, --all                          All keys of player setting.
+  -aw, --all_writable                All writable keys of player setting.
+  -i, --info                         Show info for player setting key.
+  -p, --path <path>                  The .json file path (UTF-8) to change player setting.
+
+    Discussion:
+    1. Change player setting for a .json file: 
+        --path path\file.json
+    2. If use path param, key-value params will not take effect: 
+        --key key --value value --path path\file.json
+
+# sh exit=0
+
+OVERVIEW: Run player shell.
+
+USAGE: sh [--vmindex <vmindex>] [--cmd <cmd>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -c, --cmd <cmd>                    cmd of player shell.
+
+    Discussion:
+    1. --cmd "getprop ro.opengles.version": Get android system props in player. 
+        == adb -s <host>:<ip> shell getprop ro.opengles.version
+    2. --cmd "setprop ro.opengles.version xxx": Set android system props in player. 
+        == adb -s <host>:<ip> shell setprop ro.opengles.version xxx
+    3. --cmd "input_text xxx": Input text to player.
+        == adb -s <host>:<ip> shell input text xxx
+    4. --cmd <keyevent>: Input keyevent to player, keyevent like:
+        go_back == adb -s <host>:<ip> shell input keyevent 4
+        go_home == adb -s <host>:<ip> shell input keyevent 3
+        go_task == adb -s <host>:<ip> shell input keyevent 187
+        key_delete == adb -s <host>:<ip> shell input keyevent 67
+        key_enter == adb -s <host>:<ip> shell input keyevent 66
+        key_space == adb -s <host>:<ip> shell input keyevent 62
+        volume_up == adb -s <host>:<ip> shell input keyevent 25
+        volume_down == adb -s <host>:<ip> shell input keyevent 24
+        volume_mute == adb -s <host>:<ip> shell input keyevent 164
+
+# simulation exit=0
+
+OVERVIEW: Change simulated properties in players.
+
+USAGE: simulation [--vmindex <vmindex>] [--simu_key <simu_key>] [--simu_value <simu_value>]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  -sk, --simu_key <simu_key>         Key of simulated properties.
+
+    Discussion:
+    1. android_id: Simulate Android ID properties.
+    2. mac_address: Simulate MAC properties.
+    3. imei: Simulate IMEI properties.
+
+  -sv, --simu_value <simu_value>     Value of simulated properties.
+
+    Discussion:
+    1. __null__: set value to empty
+
+# sort exit=0
+
+OVERVIEW: Layout player windows to sort.
+
+USAGE: sort
+
+OPTIONS:
+  -h, --help                         Show help information.
+
+# upgrade exit=0
+
+OVERVIEW: Upgrade player Android version.
+
+USAGE: upgrade [--vmindex <vmindex>] [--android_version <android_version>] [--status] [--cancel] [--no-keep]
+
+ARGUMENTS:
+  -v, --vmindex <vmindex>            The index of target player.
+
+    Discussion:
+    1. Select a index of player:
+        --vmindex 1
+    2. Select multiple indexs of players:
+        --vmindex 3,5,6,7
+    3. Select all indexs of players:
+        --vmindex all
+
+
+OPTIONS:
+  -h, --help                         Show help information.
+  --android_version <android_version>Target Android engine version.
+  --status                           Get Android upgrade progress and state.
+  --cancel                           Cancel Android upgrade engine download.
+  --no-keep                          Replace source player without keeping data.
+
+# version exit=0
+
+OVERVIEW: Get player version.
+
+USAGE: version
+
+OPTIONS:
+  -h, --help                         Show help information.
