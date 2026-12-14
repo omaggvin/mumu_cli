@@ -1,12 +1,11 @@
-use std::{collections::BTreeMap, num::NonZeroU32};
+mod common;
 
+use std::collections::BTreeMap;
+
+use common::{exited, failed, slot, succeeded, survives_json};
 use mumu_protocol::{
-    setting::{
-        Brightness, CustomResolution, ReadScreen, ReadSettings, Resolution, Screen, Setting,
-        SettingKind, Size, WriteSettings,
-    },
-    AllSlots, Boot, Command, Create, Data, ErrorCode, Fault, Info, ManagerVersion, OneOrMore,
-    Output, SlotIndex, SlotInfo, SlotState, Slots, Version, WindowHandle,
+    AllSlots, Boot, Command, ErrorCode, Fault, Info, ManagerVersion, SlotInfo, SlotState, Slots,
+    Version, WindowHandle,
 };
 
 const STOPPED: &str = r#"{
@@ -75,34 +74,11 @@ const NOT_FOUND: &str = r#"{
   "info_source": "rpc"
 }"#;
 
-fn succeeded(stdout: &str) -> Output {
-    Output {
-        exit_code: Some(0),
-        stdout: stdout.as_bytes().to_vec(),
-        stderr: Vec::new(),
-    }
-}
-
-fn failed(stdout: &str) -> Output {
-    Output {
-        exit_code: Some(127),
-        ..succeeded(stdout)
-    }
-}
-
-fn slot(index: u32) -> SlotIndex {
-    SlotIndex(index)
-}
-
-fn survives_json<T: Data>(value: &T) {
-    let json = serde_json::to_string(value).unwrap();
-    assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value, "{json}");
-}
-
 #[test]
 fn stopped_slot_has_no_running_details() {
     let info = Info { target: slot(0) };
     let reply: SlotInfo = info.reply(&succeeded(STOPPED)).unwrap();
+    survives_json(&reply);
     assert_eq!(reply.index, slot(0));
     assert_eq!(reply.name, "first");
     assert_eq!(reply.state, SlotState::Stopped);
@@ -233,133 +209,11 @@ fn help_text_is_malformed() {
 }
 
 #[test]
-fn create_reports_the_new_slots() {
-    let create = Create {
-        count: NonZeroU32::new(1).unwrap(),
-    };
-    let created = create
-        .reply(&succeeded(r#"{"2": {"errcode": 0, "errmsg": ""}}"#))
-        .unwrap();
-    assert_eq!(created.slots, [slot(2)]);
-    assert!(created.failed.is_empty());
-
-    let two = Create {
-        count: NonZeroU32::new(2).unwrap(),
-    };
-    assert!(matches!(
-        two.reply(&succeeded(r#"{"2": {"errcode": 0, "errmsg": ""}}"#)),
-        Err(Fault::Malformed { .. })
-    ));
-}
-
-#[test]
 fn version_is_read_from_the_reply() {
     let version = Version
         .reply(&succeeded(r#"{"version": "6.8.9.0"}"#))
         .unwrap();
     assert_eq!(version, ManagerVersion("6.8.9.0".to_owned()));
-}
-
-#[test]
-fn write_reply_names_the_keys_the_manager_dropped() {
-    let write = WriteSettings {
-        slot: slot(2),
-        settings: OneOrMore::new(
-            Setting::ScreenBrightness(Brightness::new(40).unwrap()),
-            [
-                Setting::VerticalSync(true),
-                Setting::Resolution(Resolution::Phone(Size::Medium)),
-            ],
-        ),
-    };
-    let echo =
-        r#"{"resolution_mode": "phone.2", "screen_brightness": "40", "vertical_sync": "true"}"#;
-    assert_eq!(write.reply(&succeeded(echo)), Ok(()));
-
-    let dropped = r#"{"screen_brightness": "40", "vertical_sync": "true"}"#;
-    assert_eq!(
-        write.reply(&succeeded(dropped)),
-        Err(Fault::Ignored {
-            keys: vec!["resolution_mode".to_owned()]
-        })
-    );
-
-    let refused = r#"{"errcode": -108, "errmsg": "player setting value invalid"}"#;
-    assert!(matches!(
-        write.reply(&failed(refused)),
-        Err(Fault::Manager {
-            code: ErrorCode::InvalidSettingValue,
-            ..
-        })
-    ));
-}
-
-#[test]
-fn settings_are_read_back_as_typed_values() {
-    let read = ReadSettings {
-        slot: slot(2),
-        kinds: OneOrMore::new(
-            SettingKind::ScreenBrightness,
-            [SettingKind::VerticalSync, SettingKind::Resolution],
-        ),
-    };
-    let preset = r#"{
-        "resolution_dpi.custom": "240.000000",
-        "resolution_height.custom": "900.000000",
-        "resolution_mode": "tablet.1",
-        "resolution_width.custom": "1600.000000",
-        "screen_brightness": "100",
-        "vertical_sync": "true"
-    }"#;
-    assert_eq!(
-        read.reply(&succeeded(preset)).unwrap(),
-        [
-            Setting::ScreenBrightness(Brightness::new(100).unwrap()),
-            Setting::VerticalSync(true),
-            Setting::Resolution(Resolution::Tablet(Size::Large)),
-        ]
-    );
-
-    let custom = preset.replace("tablet.1", "custom");
-    assert_eq!(
-        read.reply(&succeeded(&custom)).unwrap()[2],
-        Setting::Resolution(Resolution::Custom(
-            CustomResolution::new(1600, 900, 240).unwrap()
-        ))
-    );
-
-    let unknown = preset.replace("tablet.1", "foldable.0");
-    assert!(matches!(
-        read.reply(&succeeded(&unknown)),
-        Err(Fault::Unrecognized { field, value, .. })
-            if field == "resolution_mode" && value == "foldable.0"
-    ));
-
-    let unreadable = r#"{"errcode": -102, "errmsg": "key not readable"}"#;
-    assert!(matches!(
-        read.reply(&failed(unreadable)),
-        Err(Fault::Manager {
-            code: ErrorCode::KeyNotReadable,
-            ..
-        })
-    ));
-}
-
-#[test]
-fn screen_reports_what_the_slot_actually_has() {
-    let read = ReadScreen { slot: slot(2) };
-    let slot_form = r#"{"resolution_dpi": "320.000000", "resolution_height": "1280.000000", "resolution_width": "720.000000"}"#;
-    assert_eq!(
-        read.reply(&succeeded(slot_form)).unwrap(),
-        Screen {
-            width: 720,
-            height: 1280,
-            dpi: 320
-        }
-    );
-    let global_form =
-        r#"{"resolution_dpi": "160", "resolution_height": "720", "resolution_width": "1280"}"#;
-    assert_eq!(read.reply(&succeeded(global_form)).unwrap().width, 1280);
 }
 
 #[test]
@@ -374,4 +228,196 @@ fn slot_keyed_replies_survive_json() {
         slot(3),
         Err::<SlotInfo, _>(Fault::Ignored { keys: vec![] }),
     )]));
+}
+
+#[test]
+fn an_answer_about_another_slot_is_refused() {
+    let fault = Info { target: slot(7) }
+        .reply(&succeeded(STOPPED))
+        .unwrap_err();
+    assert_eq!(
+        fault,
+        Fault::WrongSlot {
+            requested: slot(7),
+            answered: slot(0),
+        }
+    );
+
+    let one_listed = Info {
+        target: Slots::one(slot(7)),
+    }
+    .reply(&succeeded(STOPPED))
+    .unwrap();
+    assert_eq!(
+        one_listed,
+        BTreeMap::from([(
+            slot(7),
+            Err(Fault::WrongSlot {
+                requested: slot(7),
+                answered: slot(0),
+            })
+        )])
+    );
+}
+
+#[test]
+fn a_key_must_agree_with_the_slot_it_holds() {
+    let mislabeled = format!(r#"{{"7": {STOPPED}, "2": {RUNNING}}}"#);
+    let wrong = Fault::WrongSlot {
+        requested: slot(7),
+        answered: slot(0),
+    };
+
+    let listed = Info {
+        target: Slots::new(slot(7), [slot(2)]),
+    }
+    .reply(&succeeded(&mislabeled))
+    .unwrap();
+    assert_eq!(listed[&slot(7)], Err(wrong.clone()));
+    assert_eq!(listed[&slot(2)].as_ref().unwrap().index, slot(2));
+
+    let all = Info { target: AllSlots }
+        .reply(&succeeded(&mislabeled))
+        .unwrap();
+    assert_eq!(all[&slot(7)], Err(wrong));
+    assert!(all[&slot(2)].is_ok());
+}
+
+#[test]
+fn listed_slots_are_each_answered_or_marked() {
+    let info = Info {
+        target: Slots::new(slot(0), [slot(2)]),
+    };
+    let partial = info
+        .reply(&succeeded(&format!(r#"{{"0": {STOPPED}}}"#)))
+        .unwrap();
+    assert!(partial[&slot(0)].is_ok());
+    assert_eq!(partial[&slot(2)], Err(Fault::Unanswered));
+
+    let uninvited = info.reply(&succeeded(&format!(
+        r#"{{"0": {STOPPED}, "5": {STOPPED}}}"#
+    )));
+    assert!(matches!(uninvited, Err(Fault::Malformed { .. })));
+}
+
+#[test]
+fn a_failure_exit_overrides_a_plausible_reply() {
+    let exit = |code| Fault::Exit {
+        code,
+        stdout: STOPPED.to_owned(),
+        stderr: String::new(),
+    };
+    assert_eq!(
+        Info { target: slot(0) }.reply(&failed(STOPPED)),
+        Err(exit(Some(127)))
+    );
+    let killed = mumu_protocol::Output {
+        exit_code: None,
+        ..succeeded(STOPPED)
+    };
+    assert_eq!(Info { target: slot(0) }.reply(&killed), Err(exit(None)));
+    assert!(matches!(
+        Info {
+            target: Slots::one(slot(0))
+        }
+        .reply(&failed(STOPPED)),
+        Err(Fault::Exit { .. })
+    ));
+    assert!(matches!(
+        Info { target: AllSlots }.reply(&failed(&format!(r#"{{"0": {STOPPED}}}"#))),
+        Err(Fault::Exit { .. })
+    ));
+    assert!(matches!(
+        Version.reply(&exited(1, r#"{"version": "6.8.9.0"}"#)),
+        Err(Fault::Exit { code: Some(1), .. })
+    ));
+}
+
+#[test]
+fn a_failure_exit_with_a_failed_slot_refuses_every_slot() {
+    let refused = Info {
+        target: Slots::new(slot(0), [slot(99)]),
+    }
+    .reply(&failed(&format!(
+        r#"{{"0": {STOPPED}, "99": {NOT_FOUND}}}"#
+    )))
+    .unwrap_err();
+    let Fault::Refused { slots } = refused else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(slots.keys().copied().collect::<Vec<_>>(), [slot(99)]);
+}
+
+#[test]
+fn a_reported_error_stands_whatever_the_exit() {
+    assert!(matches!(
+        Info { target: slot(99) }.reply(&succeeded(NOT_FOUND)),
+        Err(Fault::Manager {
+            code: ErrorCode::SlotNotFound,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn early_boot_stages_are_known() {
+    let reply = Info { target: slot(2) }
+        .reply(&succeeded(
+            &STARTING_RENDERER.replace("starting_renderer", "starting_vm"),
+        ))
+        .unwrap();
+    assert!(matches!(
+        reply.state,
+        SlotState::Running(running) if running.boot == Boot::StartingVm
+    ));
+}
+
+#[test]
+fn error_codes_map_one_to_one() {
+    for code in ErrorCode::ALL {
+        assert_eq!(ErrorCode::from_wire(code.wire()), Some(code));
+    }
+    assert_eq!(ErrorCode::from_wire(0), None);
+}
+
+#[test]
+fn every_fault_survives_json() {
+    let manager = Fault::Manager {
+        code: ErrorCode::SlotNotFound,
+        message: "player index not found".to_owned(),
+    };
+    for fault in [
+        manager.clone(),
+        Fault::Exit {
+            code: None,
+            stdout: "out".to_owned(),
+            stderr: "err".to_owned(),
+        },
+        Fault::Unrecognized {
+            field: "player_state".to_owned(),
+            value: "warming_up".to_owned(),
+            raw: "{}".to_owned(),
+        },
+        Fault::Malformed {
+            detail: "expected a JSON object".to_owned(),
+            raw: "[]".to_owned(),
+        },
+        Fault::Ignored {
+            keys: vec!["resolution_mode".to_owned()],
+        },
+        Fault::WrongSlot {
+            requested: slot(7),
+            answered: slot(0),
+        },
+        Fault::Unanswered,
+        Fault::Refused {
+            slots: BTreeMap::from([(slot(99), manager)]),
+        },
+        Fault::NotStored {
+            requested: "1".to_owned(),
+            stored: String::new(),
+        },
+    ] {
+        survives_json(&fault);
+    }
 }

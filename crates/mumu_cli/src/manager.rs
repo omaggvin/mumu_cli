@@ -1,5 +1,5 @@
 use mumu_protocol::{
-    setting::{confirm, ReadSettings, Setting, WriteSettings},
+    setting::{ReadSettings, Setting, WriteSettings},
     Command, Fault, OneOrMore, SlotIndex,
 };
 
@@ -43,13 +43,13 @@ impl<R: Runner> MuMuManager<R> {
             settings.rest.iter().map(Setting::kind),
         );
         self.run(&WriteSettings {
-            slot,
+            scope: slot,
             settings: settings.clone(),
         })
         .await?;
-        let stored = self.run(&ReadSettings { slot, kinds }).await?;
+        let stored = self.run(&ReadSettings { scope: slot, kinds }).await?;
         let requested = settings.into_vec();
-        if confirm(&requested, &stored) {
+        if requested == stored {
             Ok(stored)
         } else {
             Err(Error::NotStored { requested, stored })

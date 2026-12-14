@@ -1,6 +1,15 @@
+use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
-use super::Size;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
+pub enum Size {
+    VeryLarge,
+    Large,
+    Medium,
+    Small,
+}
 
 verus! {
 

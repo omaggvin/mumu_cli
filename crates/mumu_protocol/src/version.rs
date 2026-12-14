@@ -30,8 +30,8 @@ impl Command for Version {
     }
 
     fn reply(&self, output: &Output) -> Result<ManagerVersion, Fault> {
-        let object = reply::object(reply::json(output)?)?;
-        reply::accepted(&object)?;
-        Ok(ManagerVersion(reply::parsed::<Wire>(object)?.version))
+        Ok(ManagerVersion(
+            reply::parsed::<Wire>(reply::whole(output)?)?.version,
+        ))
     }
 }

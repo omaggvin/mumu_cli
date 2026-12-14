@@ -1,13 +1,35 @@
-use std::{env, io};
+use std::{
+    collections::BTreeMap,
+    env, io,
+    num::{NonZeroU32, NonZeroU8},
+    time::Duration,
+};
 
 use mumu_cli::{
     protocol::{
-        setting::{ReadScreen, ReadSettings, SettingKind},
-        AllSlots, Info, OneOrMore, Output, Version,
+        control::{
+            AppState, CloseApp, Control, CpuCap, CreateShortcut, DeleteShortcut, HideWindow,
+            Launch, LaunchApp, LayoutWindow, ReadAppState, ReadInstalledApps, SetCpuCap,
+            ShowWindow, Shutdown, ToolFunction, TriggerToolFunction,
+        },
+        setting::{
+            Capacity, DescribeSettings, Global, KeyDescription, Memory, Performance,
+            ReadAllSettings, ReadScreen, ReadSettings, ReadWritableSettings, Resolution, Setting,
+            SettingKind, WriteSettings,
+        },
+        Accepted, Adb, AdbInput, AllSlots, AndroidVersion, Brightness, CloneSlot, Command, Create,
+        CreateAt, CustomResolution, Delete, Engine, ErrorCode, Export, Fault, FrameRate, HostPath,
+        Import, Info, OneOrMore, Output, Package, ReadEngine, ReadEngines, ReadSimulated,
+        ReadUpgrade, Rename, Sh, ShellInput, Simulate, Simulated, SlotIndex, SlotInfo, SlotState,
+        Slots, Stored, Version,
     },
-    MuMuManager, Runner,
+    Error, MuMuManager, Runner,
 };
-use tokio::process::Command;
+use tokio::process::Command as Process;
+
+const HELP: &str = include_str!("../../mumu_protocol/tests/fixtures/6.8.9.0/help.txt");
+const DESCRIBED: &str =
+    include_str!("../../mumu_protocol/tests/fixtures/6.8.9.0/setting_info.json");
 
 struct OverSsh {
     host: String,
@@ -22,17 +44,10 @@ fn quoted(word: &str) -> String {
     format!("\"{word}\"")
 }
 
-impl Runner for OverSsh {
-    type Error = io::Error;
-
-    async fn run(&self, args: &[String]) -> io::Result<Output> {
-        let remote = std::iter::once(self.manager.as_str())
-            .chain(args.iter().map(String::as_str))
-            .map(quoted)
-            .collect::<Vec<_>>()
-            .join(" ");
-        let finished = Command::new("ssh")
-            .args(["-o", "LogLevel=ERROR", &self.host, &remote])
+impl OverSsh {
+    async fn remote(&self, command: &str) -> io::Result<Output> {
+        let finished = Process::new("ssh")
+            .args(["-o", "LogLevel=ERROR", &self.host, command])
             .output()
             .await?;
         Ok(Output {
@@ -43,33 +58,577 @@ impl Runner for OverSsh {
     }
 }
 
-#[tokio::test]
-#[ignore = "needs MUMU_SSH_HOST and MUMU_SSH_MANAGER pointing at a live manager"]
-async fn read_only_commands_parse_against_a_live_manager() {
-    let manager = MuMuManager {
+impl Runner for OverSsh {
+    type Error = io::Error;
+
+    async fn run(&self, args: &[String]) -> io::Result<Output> {
+        let remote = std::iter::once(self.manager.as_str())
+            .chain(args.iter().map(String::as_str))
+            .map(quoted)
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.remote(&remote).await
+    }
+}
+
+type Live = MuMuManager<OverSsh>;
+type Outcome<T = ()> = Result<T, String>;
+
+fn live() -> Live {
+    MuMuManager {
         runner: OverSsh {
             host: env::var("MUMU_SSH_HOST").unwrap(),
             manager: env::var("MUMU_SSH_MANAGER").unwrap(),
         },
-    };
+    }
+}
+
+async fn run<C: Command>(manager: &Live, command: &C) -> Outcome<C::Reply> {
+    manager
+        .run(command)
+        .await
+        .map_err(|error| format!("{:?}: {error:?}", command.args()))
+}
+
+fn expect(holds: bool, what: impl FnOnce() -> String) -> Outcome {
+    if holds {
+        Ok(())
+    } else {
+        Err(what())
+    }
+}
+
+async fn info(manager: &Live, slot: SlotIndex) -> Outcome<SlotInfo> {
+    run(manager, &Info { target: slot }).await
+}
+
+async fn eventually(
+    manager: &Live,
+    slot: SlotIndex,
+    what: &str,
+    holds: impl Fn(&SlotInfo) -> bool,
+) -> Outcome<SlotInfo> {
+    let mut seen = None;
+    for _ in 0..120 {
+        if let Ok(info) = manager.run(&Info { target: slot }).await {
+            if holds(&info) {
+                return Ok(info);
+            }
+            seen = Some(info);
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    Err(format!("slot {slot} never {what}: {seen:?}"))
+}
+
+#[tokio::test]
+#[ignore = "needs MUMU_SSH_HOST and MUMU_SSH_MANAGER pointing at a live manager"]
+async fn the_help_and_setting_keys_match_the_fixtures() {
+    let manager = live();
+    for page in HELP.split("\n# ") {
+        let (header, body) = page.split_once('\n').unwrap();
+        let path = header
+            .trim_start_matches("# ")
+            .rsplit_once(" exit=")
+            .unwrap()
+            .0
+            .trim();
+        let mut args: Vec<String> = path.split_whitespace().map(str::to_owned).collect();
+        args.push("--help".to_owned());
+        let output = manager.runner.run(&args).await.unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).replace('\r', "");
+        assert_eq!(text.trim(), body.trim(), "{path}");
+    }
+    let described = manager
+        .run(&DescribeSettings { scope: Global })
+        .await
+        .unwrap();
+    let fixture: BTreeMap<String, KeyDescription> = DescribeSettings { scope: Global }
+        .reply(&Output {
+            exit_code: Some(0),
+            stdout: DESCRIBED.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(described, fixture);
+}
+
+#[tokio::test]
+#[ignore = "needs MUMU_SSH_HOST and MUMU_SSH_MANAGER pointing at a live manager"]
+async fn read_only_commands_parse_against_a_live_manager() {
+    let manager = live();
     let version = manager.run(&Version).await.unwrap();
     println!("{version:?} verified={}", version.is_verified());
+    let global = manager
+        .run(&ReadAllSettings { scope: Global })
+        .await
+        .unwrap();
+    println!("global: {} settings", global.settings.len());
+    let engines = manager.run(&ReadEngines).await.unwrap();
+    for version in AndroidVersion::ALL {
+        let engine = manager.run(&ReadEngine { version }).await.unwrap();
+        assert_eq!(engines[&version], engine);
+    }
     let slots = manager.run(&Info { target: AllSlots }).await.unwrap();
     for (index, info) in &slots {
         let info = info.as_ref().unwrap();
         println!("{index}: {} {:?}", info.name.len(), info.state);
-        let settings = manager
-            .run(&ReadSettings {
-                slot: *index,
-                kinds: OneOrMore::new(
-                    SettingKind::ScreenBrightness,
-                    [SettingKind::VerticalSync, SettingKind::Resolution],
-                ),
-            })
+        let all = manager
+            .run(&ReadAllSettings { scope: *index })
             .await
             .unwrap();
-        let screen = manager.run(&ReadScreen { slot: *index }).await.unwrap();
-        println!("{index}: {settings:?} {screen:?}");
+        let writable = manager
+            .run(&ReadWritableSettings { scope: *index })
+            .await
+            .unwrap();
+        assert_eq!(all.settings, writable);
+        let screen = manager.run(&ReadScreen { scope: *index }).await.unwrap();
+        assert_eq!(all.facts.screen, screen);
+        let upgrade = manager.run(&ReadUpgrade { slot: *index }).await.unwrap();
+        println!("{index}: {screen:?} {upgrade:?}");
     }
     assert!(!slots.is_empty());
+    let listed = Slots::from_vec(slots.keys().copied().collect()).unwrap();
+    let again = manager.run(&Info { target: listed }).await.unwrap();
+    assert_eq!(
+        again.keys().collect::<Vec<_>>(),
+        slots.keys().collect::<Vec<_>>()
+    );
+    let missing = SlotIndex(slots.keys().last().unwrap().0 + 1000);
+    assert!(matches!(
+        manager.run(&Info { target: missing }).await,
+        Err(Error::Fault(Fault::Manager {
+            code: ErrorCode::SlotNotFound,
+            ..
+        }))
+    ));
+}
+
+async fn exercise(manager: &Live, scratch: &str, mine: &mut Vec<SlotIndex>) -> Outcome {
+    let before = run(manager, &Info { target: AllSlots }).await?;
+    let one = NonZeroU32::MIN;
+
+    let created = run(
+        manager,
+        &Create {
+            count: one,
+            mini_disk: false,
+            engine: Engine::Auto,
+        },
+    )
+    .await?;
+    expect(created.failed.is_empty(), || format!("{created:?}"))?;
+    let slot = created.slots[0];
+    expect(!before.contains_key(&slot), || {
+        format!("create answered with the existing slot {slot}")
+    })?;
+    mine.push(slot);
+    eventually(manager, slot, "appeared", |_| true).await?;
+
+    let name = format!("mumu_cli-live-{slot}");
+    run(
+        manager,
+        &Rename {
+            target: slot,
+            name: name.clone(),
+        },
+    )
+    .await?;
+    eventually(manager, slot, "took its name", |info| info.name == name).await?;
+
+    let settings = OneOrMore::new(
+        Setting::ScreenBrightness(Brightness::new(40).unwrap()),
+        [
+            Setting::VerticalSync(true),
+            Setting::MaxFrameRate(FrameRate::new(45).unwrap()),
+            Setting::Resolution(Resolution::Custom(
+                CustomResolution::new(1000, 700, 200).unwrap(),
+            )),
+            Setting::Performance(Performance::Custom(Capacity {
+                cpu_cores: NonZeroU8::new(2).unwrap(),
+                memory: Memory::megabytes(1792).unwrap(),
+            })),
+            Setting::PhoneModel("mumu_cli live".to_owned()),
+        ],
+    );
+    let stored = manager
+        .set(slot, settings.clone())
+        .await
+        .map_err(|error| format!("set: {error:?}"))?;
+    expect(stored == settings.clone().into_vec(), || {
+        format!("{stored:?}")
+    })?;
+    let screen = run(manager, &ReadScreen { scope: slot }).await?;
+    expect(
+        (screen.width, screen.height, screen.dpi) == (1000, 700, 200),
+        || format!("{screen:?}"),
+    )?;
+    let cleared = run(
+        manager,
+        &WriteSettings {
+            scope: slot,
+            settings: OneOrMore::one(Setting::PhoneNumber(String::new())),
+        },
+    )
+    .await?;
+    expect(cleared == Accepted, || "clearing a text setting".to_owned())?;
+    let several = run(
+        manager,
+        &ReadSettings {
+            scope: Slots::new(slot, [SlotIndex(slot.0 + 1000)]),
+            kinds: OneOrMore::one(SettingKind::VerticalSync),
+        },
+    )
+    .await?;
+    expect(
+        several[&slot] == Ok(vec![Setting::VerticalSync(true)])
+            && several[&SlotIndex(slot.0 + 1000)].is_err(),
+        || format!("{several:?}"),
+    )?;
+
+    let imei = Some("863323049158111".to_owned());
+    let simulated = run(
+        manager,
+        &Simulate {
+            target: slot,
+            property: Simulated::Imei,
+            value: imei.clone(),
+        },
+    )
+    .await?;
+    expect(simulated == Stored, || "simulate".to_owned())?;
+    let held = run(
+        manager,
+        &ReadSimulated {
+            target: slot,
+            property: Simulated::Imei,
+        },
+    )
+    .await?;
+    expect(held == imei, || format!("{held:?}"))?;
+    let nowhere = manager
+        .run(&Simulate {
+            target: SlotIndex(slot.0 + 1000),
+            property: Simulated::Imei,
+            value: imei,
+        })
+        .await;
+    expect(
+        matches!(nowhere, Err(Error::Fault(Fault::NotStored { .. }))),
+        || format!("{nowhere:?}"),
+    )?;
+
+    let again = run(
+        manager,
+        &CreateAt {
+            slots: Slots::one(slot),
+            mini_disk: false,
+            engine: Engine::Auto,
+        },
+    )
+    .await?;
+    expect(again[&slot] == Ok(Accepted), || format!("{again:?}"))?;
+    let kept = info(manager, slot).await?;
+    expect(kept.name == name, || format!("create at replaced {kept:?}"))?;
+
+    let cloned = run(
+        manager,
+        &CloneSlot {
+            source: slot,
+            copies: one,
+        },
+    )
+    .await?;
+    mine.extend(cloned.slots.iter().chain(cloned.failed.keys()));
+    expect(cloned.failed.is_empty() && cloned.slots.len() == 1, || {
+        format!("{cloned:?}")
+    })?;
+    eventually(manager, cloned.slots[0], "appeared", |_| true).await?;
+
+    let file_name = format!("mumu_cli-live-{slot}");
+    let exported = run(
+        manager,
+        &Export {
+            target: slot,
+            directory: HostPath(scratch.to_owned()),
+            file_name: Some(file_name.clone()),
+            compressed: true,
+            engine: Engine::Auto,
+        },
+    )
+    .await?;
+    expect(exported == Accepted, || "export".to_owned())?;
+    let imported = run(
+        manager,
+        &Import {
+            files: OneOrMore::one(HostPath(format!("{scratch}/{file_name}.mumudata"))),
+            copies: one,
+            engine: Engine::Auto,
+        },
+    )
+    .await?;
+    mine.extend(imported.slots.iter().chain(imported.failed.keys()));
+    expect(
+        imported.failed.is_empty() && imported.slots.len() == 1,
+        || format!("{imported:?}"),
+    )?;
+    eventually(manager, imported.slots[0], "took the file name", |info| {
+        info.name == file_name
+    })
+    .await?;
+    let missing = run(
+        manager,
+        &Import {
+            files: OneOrMore::one(HostPath(format!("{scratch}/absent.mumudata"))),
+            copies: one,
+            engine: Engine::Auto,
+        },
+    )
+    .await?;
+    mine.extend(missing.slots.iter().chain(missing.failed.keys()));
+    expect(
+        missing.slots.is_empty()
+            && missing.failed.values().all(|fault| {
+                matches!(
+                    fault,
+                    Fault::Manager {
+                        code: ErrorCode::ImportFailed,
+                        ..
+                    }
+                )
+            }),
+        || format!("{missing:?}"),
+    )?;
+
+    let stopped = manager.run(&Control::new(slot, ShowWindow)).await;
+    expect(
+        matches!(
+            stopped,
+            Err(Error::Fault(Fault::Manager {
+                code: ErrorCode::NotRunning,
+                ..
+            }))
+        ),
+        || format!("{stopped:?}"),
+    )?;
+    let no_window = run(manager, &Control::new(slot, LayoutWindow::default())).await?;
+    expect(no_window.is_none(), || format!("{no_window:?}"))?;
+
+    run(manager, &Control::new(slot, Launch { package: None })).await?;
+    eventually(
+        manager,
+        slot,
+        "booted",
+        |info| matches!(&info.state, SlotState::Running(running) if running.android_started),
+    )
+    .await?;
+
+    let installed = run(manager, &Control::new(slot, ReadInstalledApps)).await?;
+    let settings_app = Package("com.android.settings".to_owned());
+    expect(installed.apps.contains_key(&settings_app), || {
+        format!("{} apps", installed.apps.len())
+    })?;
+    let app_state = || async {
+        run(
+            manager,
+            &Control::new(
+                slot,
+                ReadAppState {
+                    package: settings_app.clone(),
+                },
+            ),
+        )
+        .await
+    };
+    run(
+        manager,
+        &Control::new(
+            slot,
+            LaunchApp {
+                package: settings_app.clone(),
+            },
+        ),
+    )
+    .await?;
+    let mut state = app_state().await?;
+    for _ in 0..30 {
+        if state == AppState::Running {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        state = app_state().await?;
+    }
+    expect(state == AppState::Running, || format!("{state:?}"))?;
+    run(
+        manager,
+        &Control::new(
+            slot,
+            CloseApp {
+                package: settings_app.clone(),
+            },
+        ),
+    )
+    .await?;
+    let absent = run(
+        manager,
+        &Control::new(
+            slot,
+            ReadAppState {
+                package: Package("com.absent.app".to_owned()),
+            },
+        ),
+    )
+    .await?;
+    expect(absent == AppState::NotInstalled, || format!("{absent:?}"))?;
+
+    let placed = run(
+        manager,
+        &Control::new(
+            slot,
+            LayoutWindow {
+                x: Some(40),
+                y: Some(50),
+                width: Some(800),
+                height: Some(500),
+            },
+        ),
+    )
+    .await?;
+    expect(
+        placed.is_some_and(|window| {
+            (window.x, window.y, window.width.get(), window.height.get()) == (40, 50, 800, 500)
+        }),
+        || format!("{placed:?}"),
+    )?;
+    run(manager, &Control::new(slot, HideWindow)).await?;
+    run(manager, &Control::new(slot, ShowWindow)).await?;
+    run(
+        manager,
+        &Control::new(slot, TriggerToolFunction(ToolFunction::GoHome)),
+    )
+    .await?;
+    run(
+        manager,
+        &Control::new(slot, SetCpuCap(CpuCap::new(100).unwrap())),
+    )
+    .await?;
+    run(
+        manager,
+        &Control::new(
+            slot,
+            CreateShortcut {
+                name: Some(format!("mumu_cli-live-{slot}")),
+                ..CreateShortcut::default()
+            },
+        ),
+    )
+    .await?;
+    run(manager, &Control::new(slot, DeleteShortcut)).await?;
+
+    let said = run(
+        manager,
+        &Sh {
+            slot,
+            input: ShellInput::Line("echo hi".to_owned()),
+        },
+    )
+    .await?;
+    expect(said.0.trim() == "hi", || format!("{said:?}"))?;
+    let adb = run(
+        manager,
+        &Adb {
+            slot,
+            input: AdbInput::Arguments("shell ls /absent".to_owned()),
+        },
+    )
+    .await?;
+    expect(adb.code != 0, || format!("{adb:?}"))?;
+
+    let both = manager
+        .run(&Control::new(
+            Slots::new(slot, [SlotIndex(slot.0 + 1000)]),
+            Shutdown,
+        ))
+        .await;
+    expect(
+        matches!(&both, Err(Error::Fault(Fault::Refused { slots })) if slots.len() == 1),
+        || format!("{both:?}"),
+    )?;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let spared = info(manager, slot).await?;
+    expect(matches!(spared.state, SlotState::Running(_)), || {
+        format!("a refused shutdown stopped {spared:?}")
+    })?;
+    run(manager, &Control::new(slot, Shutdown)).await?;
+    eventually(manager, slot, "stopped", |info| {
+        info.state == SlotState::Stopped
+    })
+    .await?;
+
+    let after = run(manager, &Info { target: AllSlots }).await?;
+    for (index, was) in &before {
+        expect(after.get(index) == Some(was), || {
+            format!("slot {index} changed: {:?}", after.get(index))
+        })?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "creates and deletes slots; needs MUMU_SSH_HOST, MUMU_SSH_MANAGER and MUMU_SSH_SCRATCH"]
+async fn disposable_slots_live_through_every_kind_of_write() {
+    let manager = live();
+    let scratch = env::var("MUMU_SSH_SCRATCH").unwrap();
+    let made = manager
+        .runner
+        .remote(&format!("mkdir {}", quoted(&scratch)))
+        .await
+        .unwrap();
+    assert_eq!(made.exit_code, Some(0), "{made:?}");
+
+    let mut mine = Vec::new();
+    let outcome = exercise(&manager, &scratch, &mut mine).await;
+
+    mine.sort();
+    mine.dedup();
+    let mut left = Vec::new();
+    for slot in &mine {
+        if let Ok(SlotInfo {
+            state: SlotState::Running(_),
+            ..
+        }) = manager.run(&Info { target: *slot }).await
+        {
+            let _ = manager.run(&Control::new(*slot, Shutdown)).await;
+            let _ = eventually(&manager, *slot, "stopped", |info| {
+                info.state == SlotState::Stopped
+            })
+            .await;
+        }
+        let _ = manager
+            .run(&Delete {
+                target: *slot,
+                detached: false,
+                engine: Engine::Auto,
+            })
+            .await;
+        let gone = matches!(
+            manager.run(&Info { target: *slot }).await,
+            Err(Error::Fault(Fault::Manager {
+                code: ErrorCode::SlotNotFound,
+                ..
+            }))
+        );
+        if !gone {
+            left.push(*slot);
+        }
+    }
+    let removed = manager
+        .runner
+        .remote(&format!("rm -r {}", quoted(&scratch)))
+        .await
+        .unwrap();
+
+    outcome.unwrap();
+    assert!(left.is_empty(), "slots left behind: {left:?}");
+    assert_eq!(removed.exit_code, Some(0), "{removed:?}");
 }

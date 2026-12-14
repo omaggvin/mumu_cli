@@ -52,6 +52,7 @@ pub struct Running {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Boot {
+    StartingVm,
     StartingRenderer,
     StartingRom,
     Finished,
@@ -104,7 +105,7 @@ struct Wire {
 }
 
 impl<T: Target> Command for Info<T> {
-    type Reply = T::Reply<SlotInfo>;
+    type Reply = T::Named<SlotInfo>;
 
     fn args(&self) -> Vec<String> {
         vec![
@@ -115,8 +116,7 @@ impl<T: Target> Command for Info<T> {
     }
 
     fn reply(&self, output: &Output) -> Result<Self::Reply, Fault> {
-        self.target
-            .gather(reply::json(output)?, |info| Some(info.index), slot_info)
+        self.target.named(output, |info| info.index, slot_info)
     }
 }
 
@@ -141,6 +141,7 @@ fn slot_info(object: Object) -> Result<SlotInfo, Fault> {
     let state = if wire.is_process_started {
         let boot = wire.player_state.ok_or_else(|| missing("player_state"))?;
         let boot = match boot.as_str() {
+            "starting_vm" => Boot::StartingVm,
             "starting_renderer" => Boot::StartingRenderer,
             "starting_rom" => Boot::StartingRom,
             "start_finished" => Boot::Finished,

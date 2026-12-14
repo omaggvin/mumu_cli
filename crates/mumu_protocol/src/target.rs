@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
     reply::{self, Object},
-    AllSlots, Data, Fault, SlotIndex, Slots,
+    AllSlots, Data, Fault, Output, SlotIndex, Slots,
 };
 
 mod sealed {
@@ -14,40 +15,70 @@ mod sealed {
     impl Sealed for crate::AllSlots {}
 }
 
+pub type PerSlot<T> = BTreeMap<SlotIndex, Result<T, Fault>>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Every<T> {
+    Slots(PerSlot<T>),
+    OnlySlot(T),
+}
+
 pub trait Target: sealed::Sealed {
-    type Reply<T: Data>: Data;
+    type Each<T: Data>: Data;
+    type Named<T: Data>: Data;
 
     fn selector(&self) -> String;
 
-    fn gather<T: Data>(
+    fn slots(&self) -> Option<Vec<SlotIndex>>;
+
+    fn each<T: Data>(
         &self,
-        reply: Value,
-        locate: fn(&T) -> Option<SlotIndex>,
+        output: &Output,
         one: impl Fn(Object) -> Result<T, Fault>,
-    ) -> Result<Self::Reply<T>, Fault>;
+    ) -> Result<Self::Each<T>, Fault>;
+
+    fn named<T: Data>(
+        &self,
+        output: &Output,
+        index: fn(&T) -> SlotIndex,
+        one: impl Fn(Object) -> Result<T, Fault>,
+    ) -> Result<Self::Named<T>, Fault>;
 }
 
 impl Target for SlotIndex {
-    type Reply<T: Data> = T;
+    type Each<T: Data> = T;
+    type Named<T: Data> = T;
 
     fn selector(&self) -> String {
         self.to_string()
     }
 
-    fn gather<T: Data>(
+    fn slots(&self) -> Option<Vec<SlotIndex>> {
+        Some(vec![*self])
+    }
+
+    fn each<T: Data>(
         &self,
-        reply: Value,
-        _locate: fn(&T) -> Option<SlotIndex>,
+        output: &Output,
         one: impl Fn(Object) -> Result<T, Fault>,
     ) -> Result<T, Fault> {
-        let object = reply::object(reply)?;
-        reply::accepted(&object)?;
-        one(object)
+        one(reply::whole(output)?)
+    }
+
+    fn named<T: Data>(
+        &self,
+        output: &Output,
+        index: fn(&T) -> SlotIndex,
+        one: impl Fn(Object) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        about(*self, index, one(reply::whole(output)?)?)
     }
 }
 
 impl Target for Slots {
-    type Reply<T: Data> = BTreeMap<SlotIndex, Result<T, Fault>>;
+    type Each<T: Data> = PerSlot<T>;
+    type Named<T: Data> = PerSlot<T>;
 
     fn selector(&self) -> String {
         self.iter()
@@ -56,72 +87,134 @@ impl Target for Slots {
             .join(",")
     }
 
-    fn gather<T: Data>(
+    fn slots(&self) -> Option<Vec<SlotIndex>> {
+        Some(self.iter().copied().collect())
+    }
+
+    fn each<T: Data>(
         &self,
-        reply: Value,
-        _locate: fn(&T) -> Option<SlotIndex>,
+        output: &Output,
         one: impl Fn(Object) -> Result<T, Fault>,
-    ) -> Result<Self::Reply<T>, Fault> {
-        let object = reply::object(reply)?;
-        if self.rest.is_empty() {
-            return Ok(BTreeMap::from([(self.first, slot(object, &one))]));
-        }
-        keyed(object, &one)
+    ) -> Result<PerSlot<T>, Fault> {
+        listed(self, output, |_, object| one(object))
+    }
+
+    fn named<T: Data>(
+        &self,
+        output: &Output,
+        index: fn(&T) -> SlotIndex,
+        one: impl Fn(Object) -> Result<T, Fault>,
+    ) -> Result<PerSlot<T>, Fault> {
+        listed(self, output, |slot, object| {
+            about(slot, index, one(object)?)
+        })
     }
 }
 
 impl Target for AllSlots {
-    type Reply<T: Data> = BTreeMap<SlotIndex, Result<T, Fault>>;
+    type Each<T: Data> = Every<T>;
+    type Named<T: Data> = PerSlot<T>;
 
     fn selector(&self) -> String {
         "all".to_owned()
     }
 
-    fn gather<T: Data>(
+    fn slots(&self) -> Option<Vec<SlotIndex>> {
+        None
+    }
+
+    fn each<T: Data>(
         &self,
-        reply: Value,
-        locate: fn(&T) -> Option<SlotIndex>,
+        output: &Output,
         one: impl Fn(Object) -> Result<T, Fault>,
-    ) -> Result<Self::Reply<T>, Fault> {
-        let object = reply::object(reply)?;
-        if is_keyed(&object) {
-            return keyed(object, &one);
+    ) -> Result<Every<T>, Fault> {
+        let object = reply::object(reply::json(output)?)?;
+        if reply::is_keyed(&object) {
+            let slots = reply::addressed(output, object)?;
+            return Ok(Every::Slots(
+                slots
+                    .into_iter()
+                    .map(|(slot, answer)| (slot, answer.and_then(&one)))
+                    .collect(),
+            ));
         }
         reply::accepted(&object)?;
-        let raw = Value::Object(object.clone());
+        reply::finished(output)?;
+        one(object).map(Every::OnlySlot)
+    }
+
+    fn named<T: Data>(
+        &self,
+        output: &Output,
+        index: fn(&T) -> SlotIndex,
+        one: impl Fn(Object) -> Result<T, Fault>,
+    ) -> Result<PerSlot<T>, Fault> {
+        let object = reply::object(reply::json(output)?)?;
+        if reply::is_keyed(&object) {
+            let slots = reply::addressed(output, object)?;
+            return Ok(slots
+                .into_iter()
+                .map(|(slot, answer)| {
+                    let answer = answer
+                        .and_then(&one)
+                        .and_then(|value| about(slot, index, value));
+                    (slot, answer)
+                })
+                .collect());
+        }
+        reply::accepted(&object)?;
+        reply::finished(output)?;
         let value = one(object)?;
-        let index = locate(&value)
-            .ok_or_else(|| reply::malformed("a single-slot reply that names no slot", &raw))?;
-        Ok(BTreeMap::from([(index, Ok(value))]))
+        Ok(BTreeMap::from([(index(&value), Ok(value))]))
     }
 }
 
-fn is_keyed(object: &Object) -> bool {
-    !object.is_empty()
-        && object
-            .iter()
-            .all(|(key, value)| key.parse::<SlotIndex>().is_ok() && value.is_object())
-}
-
-fn slot<T>(object: Object, one: &impl Fn(Object) -> Result<T, Fault>) -> Result<T, Fault> {
-    reply::accepted(&object)?;
-    one(object)
-}
-
-fn keyed<T>(
-    object: Object,
-    one: &impl Fn(Object) -> Result<T, Fault>,
-) -> Result<BTreeMap<SlotIndex, Result<T, Fault>>, Fault> {
-    reply::accepted(&object)?;
-    let mut slots = BTreeMap::new();
-    for (key, value) in object {
-        let index = key
-            .parse::<SlotIndex>()
-            .map_err(|_| reply::malformed("a slot key that is no index", &Value::String(key)))?;
-        slots.insert(
-            index,
-            reply::object(value).and_then(|inner| slot(inner, one)),
-        );
+fn about<T>(requested: SlotIndex, index: fn(&T) -> SlotIndex, value: T) -> Result<T, Fault> {
+    let answered = index(&value);
+    if answered == requested {
+        Ok(value)
+    } else {
+        Err(Fault::WrongSlot {
+            requested,
+            answered,
+        })
     }
-    Ok(slots)
+}
+
+fn listed<T>(
+    slots: &Slots,
+    output: &Output,
+    one: impl Fn(SlotIndex, Object) -> Result<T, Fault>,
+) -> Result<PerSlot<T>, Fault> {
+    let object = reply::object(reply::json(output)?)?;
+    if slots.rest.is_empty() {
+        let answer = match reply::accepted(&object) {
+            Ok(()) => {
+                reply::finished(output)?;
+                one(slots.first, object)
+            }
+            Err(fault) => Err(fault),
+        };
+        return Ok(BTreeMap::from([(slots.first, answer)]));
+    }
+    reply::accepted(&object)?;
+    let raw = Value::Object(object.clone());
+    let requested: BTreeSet<SlotIndex> = slots.iter().copied().collect();
+    let mut answers = reply::addressed(output, object)?;
+    if answers.keys().any(|slot| !requested.contains(slot)) {
+        return Err(reply::malformed(
+            "an answer about a slot that was not requested",
+            &raw,
+        ));
+    }
+    Ok(requested
+        .into_iter()
+        .map(|slot| {
+            let answer = match answers.remove(&slot) {
+                Some(answer) => answer.and_then(|object| one(slot, object)),
+                None => Err(Fault::Unanswered),
+            };
+            (slot, answer)
+        })
+        .collect())
 }

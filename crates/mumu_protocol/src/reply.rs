@@ -1,15 +1,21 @@
+use std::collections::BTreeMap;
+
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::{ErrorCode, Fault, Output};
+use crate::{ErrorCode, Fault, Output, SlotIndex};
 
 pub(crate) type Object = Map<String, Value>;
 
+pub(crate) fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 pub(crate) fn json(output: &Output) -> Result<Value, Fault> {
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = text(&output.stdout);
     serde_json::from_str(&text).map_err(|error| Fault::Malformed {
         detail: error.to_string(),
-        raw: text.into_owned(),
+        raw: text,
     })
 }
 
@@ -18,6 +24,29 @@ pub(crate) fn object(value: Value) -> Result<Object, Fault> {
         Value::Object(object) => Ok(object),
         other => Err(malformed("expected a JSON object", &other)),
     }
+}
+
+pub(crate) fn exit(output: &Output) -> Fault {
+    Fault::Exit {
+        code: output.exit_code,
+        stdout: text(&output.stdout),
+        stderr: text(&output.stderr),
+    }
+}
+
+pub(crate) fn finished(output: &Output) -> Result<(), Fault> {
+    if output.exit_code == Some(0) {
+        Ok(())
+    } else {
+        Err(exit(output))
+    }
+}
+
+pub(crate) fn whole(output: &Output) -> Result<Object, Fault> {
+    let object = object(json(output)?)?;
+    accepted(&object)?;
+    finished(output)?;
+    Ok(object)
 }
 
 pub(crate) fn accepted(object: &Object) -> Result<(), Fault> {
@@ -47,6 +76,42 @@ pub(crate) fn accepted(object: &Object) -> Result<(), Fault> {
             raw: Value::Object(object.clone()).to_string(),
         }),
     }
+}
+
+pub(crate) type Keyed = BTreeMap<SlotIndex, Result<Object, Fault>>;
+
+pub(crate) fn is_keyed(object: &Object) -> bool {
+    object
+        .iter()
+        .all(|(key, value)| key.parse::<SlotIndex>().is_ok() && value.is_object())
+}
+
+pub(crate) fn keyed(output: &Output, object: Object) -> Result<Keyed, Fault> {
+    let mut slots = Keyed::new();
+    for (key, value) in object {
+        let index = key
+            .parse::<SlotIndex>()
+            .map_err(|_| malformed("a slot key that is no index", &Value::String(key)))?;
+        let answer = self::object(value).and_then(|inner| accepted(&inner).map(|()| inner));
+        slots.insert(index, answer);
+    }
+    if slots.values().all(Result::is_ok) {
+        finished(output)?;
+    }
+    Ok(slots)
+}
+
+pub(crate) fn addressed(output: &Output, object: Object) -> Result<Keyed, Fault> {
+    let slots = keyed(output, object)?;
+    if output.exit_code == Some(0) {
+        return Ok(slots);
+    }
+    Err(Fault::Refused {
+        slots: slots
+            .into_iter()
+            .filter_map(|(slot, answer)| answer.err().map(|fault| (slot, fault)))
+            .collect(),
+    })
 }
 
 pub(crate) fn parsed<T: DeserializeOwned>(object: Object) -> Result<T, Fault> {

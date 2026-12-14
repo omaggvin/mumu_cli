@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Brightness, CustomResolution};
+use crate::range::{Brightness, CpuCap, CustomResolution, FrameRate, LowFrameRateLimit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[error("value outside the accepted range")]
@@ -13,19 +13,28 @@ pub(crate) struct Dimensions {
     dpi: u16,
 }
 
-impl TryFrom<u8> for Brightness {
-    type Error = OutOfRange;
+macro_rules! number {
+    ($ranged:ty, $number:ty, $get:ident) => {
+        impl TryFrom<$number> for $ranged {
+            type Error = OutOfRange;
 
-    fn try_from(percent: u8) -> Result<Self, OutOfRange> {
-        Brightness::new(percent).ok_or(OutOfRange)
-    }
+            fn try_from(number: $number) -> Result<Self, OutOfRange> {
+                <$ranged>::new(number).ok_or(OutOfRange)
+            }
+        }
+
+        impl From<$ranged> for $number {
+            fn from(ranged: $ranged) -> $number {
+                ranged.$get()
+            }
+        }
+    };
 }
 
-impl From<Brightness> for u8 {
-    fn from(brightness: Brightness) -> u8 {
-        brightness.percent()
-    }
-}
+number!(Brightness, u8, percent);
+number!(FrameRate, u32, per_second);
+number!(LowFrameRateLimit, u8, per_second);
+number!(CpuCap, u8, percent);
 
 impl TryFrom<Dimensions> for CustomResolution {
     type Error = OutOfRange;

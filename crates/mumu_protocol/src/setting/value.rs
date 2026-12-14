@@ -1,35 +1,135 @@
+use std::{net::Ipv4Addr, num::NonZeroU8};
+
 use serde::{Deserialize, Serialize};
-use vstd::prelude::*;
 
-use super::json::Dimensions;
+use super::Size;
+use crate::{Brightness, CustomResolution, FrameRate, LowFrameRateLimit, OutOfRange};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
-#[serde(try_from = "u8", into = "u8")]
-#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
-pub struct Brightness(u8);
+macro_rules! settings {
+    ($( $variant:ident($value:ty) ),* $(,)?) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Setting {
+            $( $variant($value), )*
+        }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
-#[serde(try_from = "Dimensions", into = "Dimensions")]
-#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
-pub struct CustomResolution {
-    width: u16,
-    height: u16,
-    dpi: u16,
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(rename_all = "snake_case")]
+        pub enum SettingKind {
+            $( $variant, )*
+        }
+
+        impl SettingKind {
+            pub const ALL: &'static [Self] = &[ $( Self::$variant, )* ];
+        }
+
+        impl Setting {
+            pub fn kind(&self) -> SettingKind {
+                match self {
+                    $( Self::$variant(_) => SettingKind::$variant, )*
+                }
+            }
+        }
+    };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
-pub enum Size {
-    VeryLarge,
-    Large,
-    Medium,
-    Small,
+settings! {
+    PlayerName(String),
+    RendererMode(RendererMode),
+    RendererStrategy(RendererStrategy),
+    ForceDiscreteGraphics(bool),
+    ScreenBrightness(Brightness),
+    MaxFrameRate(FrameRate),
+    DynamicAdjustFrameRate(bool),
+    DynamicLowFrameRateLimit(LowFrameRateLimit),
+    ShowFrameRate(bool),
+    VerticalSync(bool),
+    WindowAutoRotate(bool),
+    WindowSaveRect(bool),
+    WindowSizeFixed(bool),
+    SystemDiskReadonly(bool),
+    SystemVolumeClose(bool),
+    AppKeptLive(bool),
+    RootPermission(bool),
+    MiniDisk(bool),
+    MouseStyle(bool),
+    JoystickAutoConnect(bool),
+    ApkAssociation(bool),
+    QuitConfirm(bool),
+    PhoneBrand(String),
+    PhoneModel(String),
+    PhoneMiit(String),
+    PhoneImei(String),
+    PhoneNumber(String),
+    NetBridgeOpen(bool),
+    NetBridgeIpMode(IpMode),
+    NetBridgeIpAddr(Option<Ipv4Addr>),
+    NetBridgeGateway(Option<Ipv4Addr>),
+    NetBridgeSubnetMask(Option<Ipv4Addr>),
+    NetBridgeDns1(Option<Ipv4Addr>),
+    NetBridgeDns2(Option<Ipv4Addr>),
+    NetBridgeCard(String),
+    Performance(Performance),
+    Gpu(Gpu),
+    Resolution(Resolution),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
+pub enum RendererMode {
+    Vulkan,
+    DirectX,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RendererStrategy {
+    Auto,
+    Perf,
+    Dis,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IpMode {
+    Dhcp,
+    Static,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Performance {
+    Low,
+    Middle,
+    High,
+    Custom(Capacity),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Capacity {
+    pub cpu_cores: NonZeroU8,
+    pub memory: Memory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct Memory {
+    quarter_gigabytes: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gpu {
+    Low,
+    Middle,
+    High,
+    Custom(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Resolution {
     Tablet(Size),
     Phone(Size),
@@ -37,118 +137,39 @@ pub enum Resolution {
     Custom(CustomResolution),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Structural, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[verus_verify(external_derive(Serialize), external_derive(Deserialize))]
-pub enum Setting {
-    ScreenBrightness(Brightness),
-    VerticalSync(bool),
-    Resolution(Resolution),
-}
-
-verus! {
-
-impl Brightness {
-    #[verifier::type_invariant]
-    spec fn within_range(self) -> bool {
-        self.0 <= 100
+impl Memory {
+    pub fn megabytes(megabytes: u32) -> Option<Self> {
+        if !megabytes.is_multiple_of(256) {
+            return None;
+        }
+        u16::try_from(megabytes / 256)
+            .ok()
+            .map(|quarter_gigabytes| Self { quarter_gigabytes })
     }
-}
 
-impl CustomResolution {
-    #[verifier::type_invariant]
-    spec fn within_limits(self) -> bool {
-        &&& 380 <= self.width <= 4096
-        &&& 380 <= self.height <= 4096
-        &&& 10 <= self.dpi <= 960
+    pub fn in_megabytes(&self) -> u32 {
+        u32::from(self.quarter_gigabytes) * 256
+    }
+
+    pub(crate) fn quarter_gigabytes(&self) -> u16 {
+        self.quarter_gigabytes
+    }
+
+    pub(crate) fn from_quarter_gigabytes(quarter_gigabytes: u16) -> Self {
+        Self { quarter_gigabytes }
     }
 }
 
-pub fn confirm(requested: &[Setting], stored: &[Setting]) -> (same: bool)
-    ensures
-        same <==> requested@ == stored@,
-{
-    if requested.len() != stored.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < requested.len()
-        invariant
-            i <= requested.len(),
-            requested.len() == stored.len(),
-            forall|j: int| 0 <= j < i ==> requested@[j] == stored@[j],
-        decreases requested.len() - i,
-    {
-        if requested[i] != stored[i] {
-            return false;
-        }
-        i += 1;
-    }
-    assert(requested@ =~= stored@);
-    true
-}
+impl TryFrom<u32> for Memory {
+    type Error = OutOfRange;
 
-}
-
-#[verus_verify]
-impl Brightness {
-    #[verus_spec(made => ensures made.is_some() <==> percent <= 100)]
-    pub fn new(percent: u8) -> Option<Self> {
-        if percent <= 100 {
-            Some(Brightness(percent))
-        } else {
-            None
-        }
-    }
-
-    #[verus_spec(percent => ensures percent <= 100)]
-    pub fn percent(&self) -> u8 {
-        proof! {
-            use_type_invariant(self);
-        }
-        self.0
+    fn try_from(megabytes: u32) -> Result<Self, OutOfRange> {
+        Self::megabytes(megabytes).ok_or(OutOfRange)
     }
 }
 
-#[verus_verify]
-impl CustomResolution {
-    #[verus_spec(made => ensures made.is_some() <==>
-        (380 <= width <= 4096 && 380 <= height <= 4096 && 10 <= dpi <= 960))]
-    pub fn new(width: u16, height: u16, dpi: u16) -> Option<Self> {
-        if 380 <= width
-            && width <= 4096
-            && 380 <= height
-            && height <= 4096
-            && 10 <= dpi
-            && dpi <= 960
-        {
-            Some(CustomResolution { width, height, dpi })
-        } else {
-            None
-        }
-    }
-
-    #[verus_spec(width => ensures 380 <= width <= 4096)]
-    pub fn width(&self) -> u16 {
-        proof! {
-            use_type_invariant(self);
-        }
-        self.width
-    }
-
-    #[verus_spec(height => ensures 380 <= height <= 4096)]
-    pub fn height(&self) -> u16 {
-        proof! {
-            use_type_invariant(self);
-        }
-        self.height
-    }
-
-    #[verus_spec(dpi => ensures 10 <= dpi <= 960)]
-    pub fn dpi(&self) -> u16 {
-        proof! {
-            use_type_invariant(self);
-        }
-        self.dpi
+impl From<Memory> for u32 {
+    fn from(memory: Memory) -> u32 {
+        memory.in_megabytes()
     }
 }
