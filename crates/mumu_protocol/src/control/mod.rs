@@ -84,9 +84,9 @@ macro_rules! acknowledged {
 
             fn outcome(
                 &self,
-                _reply: crate::reply::Object,
+                reply: crate::reply::Object,
             ) -> Result<crate::Accepted, crate::Fault> {
-                Ok(crate::Accepted)
+                crate::reply::acknowledgment(reply)
             }
         }
     };

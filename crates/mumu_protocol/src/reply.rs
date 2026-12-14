@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::{ErrorCode, Fault, Output, SlotIndex};
+use crate::{Accepted, ErrorCode, Fault, Output, PerSlot, SlotIndex};
 
 pub(crate) type Object = Map<String, Value>;
 
@@ -44,23 +44,27 @@ pub(crate) fn finished(output: &Output) -> Result<(), Fault> {
 
 pub(crate) fn whole(output: &Output) -> Result<Object, Fault> {
     let object = object(json(output)?)?;
-    accepted(&object)?;
+    status(&object)?;
     finished(output)?;
     Ok(object)
 }
 
-pub(crate) fn accepted(object: &Object) -> Result<(), Fault> {
+pub(crate) fn acknowledgment(object: Object) -> Result<Accepted, Fault> {
+    status(&object)?.ok_or_else(|| malformed("missing acknowledgment", &Value::Object(object)))
+}
+
+pub(crate) fn status(object: &Object) -> Result<Option<Accepted>, Fault> {
     let code = ["errcode", "error_code"]
         .iter()
         .find_map(|key| object.get(*key));
     let Some(code) = code else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(code) = code.as_i64() else {
         return Err(unrecognized("errcode", code, object));
     };
     if code == 0 {
-        return Ok(());
+        return Ok(Some(Accepted));
     }
     let message = ["errmsg", "error_msg"]
         .iter()
@@ -78,21 +82,23 @@ pub(crate) fn accepted(object: &Object) -> Result<(), Fault> {
     }
 }
 
-pub(crate) type Keyed = BTreeMap<SlotIndex, Result<Object, Fault>>;
-
 pub(crate) fn is_keyed(object: &Object) -> bool {
     object
         .iter()
         .all(|(key, value)| key.parse::<SlotIndex>().is_ok() && value.is_object())
 }
 
-pub(crate) fn keyed(output: &Output, object: Object) -> Result<Keyed, Fault> {
-    let mut slots = Keyed::new();
+pub(crate) fn keyed<T>(
+    output: &Output,
+    object: Object,
+    one: impl Fn(Object) -> Result<T, Fault>,
+) -> Result<PerSlot<T>, Fault> {
+    let mut slots = BTreeMap::new();
     for (key, value) in object {
         let index = key
             .parse::<SlotIndex>()
             .map_err(|_| malformed("a slot key that is no index", &Value::String(key)))?;
-        let answer = self::object(value).and_then(|inner| accepted(&inner).map(|()| inner));
+        let answer = self::object(value).and_then(&one);
         slots.insert(index, answer);
     }
     if slots.values().all(Result::is_ok) {
@@ -101,8 +107,11 @@ pub(crate) fn keyed(output: &Output, object: Object) -> Result<Keyed, Fault> {
     Ok(slots)
 }
 
-pub(crate) fn addressed(output: &Output, object: Object) -> Result<Keyed, Fault> {
-    let slots = keyed(output, object)?;
+pub(crate) fn addressed(output: &Output, object: Object) -> Result<PerSlot<Object>, Fault> {
+    let slots = keyed(output, object, |inner| {
+        status(&inner)?;
+        Ok(inner)
+    })?;
     if output.exit_code == Some(0) {
         return Ok(slots);
     }

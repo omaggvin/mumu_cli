@@ -138,7 +138,7 @@ impl Target for AllSlots {
                     .collect(),
             ));
         }
-        reply::accepted(&object)?;
+        reply::status(&object)?;
         reply::finished(output)?;
         one(object).map(Every::OnlySlot)
     }
@@ -162,7 +162,7 @@ impl Target for AllSlots {
                 })
                 .collect());
         }
-        reply::accepted(&object)?;
+        reply::status(&object)?;
         reply::finished(output)?;
         let value = one(object)?;
         Ok(BTreeMap::from([(index(&value), Ok(value))]))
@@ -188,8 +188,8 @@ fn listed<T>(
 ) -> Result<PerSlot<T>, Fault> {
     let object = reply::object(reply::json(output)?)?;
     if slots.rest.is_empty() {
-        let answer = match reply::accepted(&object) {
-            Ok(()) => {
+        let answer = match reply::status(&object) {
+            Ok(_) => {
                 reply::finished(output)?;
                 one(slots.first, object)
             }
@@ -197,7 +197,7 @@ fn listed<T>(
         };
         return Ok(BTreeMap::from([(slots.first, answer)]));
     }
-    reply::accepted(&object)?;
+    reply::status(&object)?;
     let raw = Value::Object(object.clone());
     let requested: BTreeSet<SlotIndex> = slots.iter().copied().collect();
     let mut answers = reply::addressed(output, object)?;

@@ -156,7 +156,7 @@ fn refusal(output: &Output) -> Result<(), Fault> {
         return Ok(());
     }
     match reply::json(output).and_then(reply::object) {
-        Ok(object) => reply::accepted(&object),
+        Ok(object) => reply::status(&object).map(|_| ()),
         Err(_) => Ok(()),
     }
 }

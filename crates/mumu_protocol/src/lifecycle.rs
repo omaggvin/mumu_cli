@@ -65,7 +65,7 @@ impl<T: Target> Command for Delete<T> {
     }
 
     fn reply(&self, output: &Output) -> Result<Self::Reply, Fault> {
-        self.target.each(output, |_| Ok(Accepted))
+        self.target.each(output, reply::acknowledgment)
     }
 }
 
@@ -80,7 +80,7 @@ impl<T: Target> Command for Rename<T> {
     }
 
     fn reply(&self, output: &Output) -> Result<Self::Reply, Fault> {
-        self.target.each(output, |_| Ok(Accepted))
+        self.target.each(output, reply::acknowledgment)
     }
 }
 
@@ -98,7 +98,7 @@ impl<T: Target> Command for Export<T> {
     }
 
     fn reply(&self, output: &Output) -> Result<Self::Reply, Fault> {
-        self.target.each(output, |_| Ok(Accepted))
+        self.target.each(output, reply::acknowledgment)
     }
 }
 
@@ -166,7 +166,7 @@ fn upgrade(slot: SlotIndex) -> Vec<String> {
 fn about(slot: SlotIndex, output: &Output) -> Result<Accepted, Fault> {
     let object = reply::whole(output)?;
     let Some(source) = object.get("source_vmindex") else {
-        return Ok(Accepted);
+        return reply::acknowledgment(object);
     };
     let answered = source
         .as_u64()
@@ -174,7 +174,7 @@ fn about(slot: SlotIndex, output: &Output) -> Result<Accepted, Fault> {
         .map(SlotIndex)
         .ok_or_else(|| reply::unrecognized("source_vmindex", source, &object))?;
     if answered == slot {
-        Ok(Accepted)
+        reply::acknowledgment(object)
     } else {
         Err(Fault::WrongSlot {
             requested: slot,

@@ -39,6 +39,23 @@ fn control_addresses_the_target_before_the_action() {
 }
 
 #[test]
+fn shutdown_needs_an_acknowledgment_for_the_target() {
+    let shutdown = Control::new(slot(2), Shutdown);
+    for other in ["{}", r#"{"state":"idle"}"#, r#"{"9":{"errcode":0}}"#] {
+        assert!(matches!(
+            shutdown.reply(&succeeded(other)),
+            Err(Fault::Malformed { .. })
+        ));
+    }
+    let both = Control::new(Slots::new(slot(2), [slot(3)]), Shutdown);
+    let partial = both
+        .reply(&succeeded(r#"{"2":{"errcode":0},"3":{}}"#))
+        .unwrap();
+    assert_eq!(partial[&slot(2)], Ok(Accepted));
+    assert!(matches!(partial[&slot(3)], Err(Fault::Malformed { .. })));
+}
+
+#[test]
 fn a_missing_slot_refuses_the_request_for_every_slot() {
     let shutdown = Control::new(Slots::new(slot(2), [slot(99)]), Shutdown);
     let refused = shutdown

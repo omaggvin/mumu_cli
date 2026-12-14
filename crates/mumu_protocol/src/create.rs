@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    reply::{self, Keyed},
+    reply,
     target::PerSlot,
     text::{flag, switch, words},
     Accepted, Command, Engine, Fault, HostPath, OneOrMore, Output, SlotIndex, Slots, Target,
@@ -93,10 +93,7 @@ impl Command for CreateAt {
         Ok(requested
             .into_iter()
             .map(|slot| {
-                let answer = match answers.remove(&slot) {
-                    Some(answer) => answer.map(|_| Accepted),
-                    None => Err(Fault::Unanswered),
-                };
+                let answer = answers.remove(&slot).unwrap_or(Err(Fault::Unanswered));
                 (slot, answer)
             })
             .collect())
@@ -163,15 +160,15 @@ impl Command for Import {
     }
 }
 
-fn keyed(output: &Output) -> Result<(Keyed, Value), Fault> {
+fn keyed(output: &Output) -> Result<(PerSlot<Accepted>, Value), Fault> {
     let object = reply::object(reply::json(output)?)?;
-    reply::accepted(&object)?;
+    reply::status(&object)?;
     let raw = Value::Object(object.clone());
     if object.is_empty() || !reply::is_keyed(&object) {
         reply::finished(output)?;
         return Err(reply::malformed("a reply that names no slot", &raw));
     }
-    Ok((reply::keyed(output, object)?, raw))
+    Ok((reply::keyed(output, object, reply::acknowledgment)?, raw))
 }
 
 fn created(output: &Output) -> Result<(Created, Value), Fault> {
@@ -179,7 +176,7 @@ fn created(output: &Output) -> Result<(Created, Value), Fault> {
     Ok((sorted(answers), raw))
 }
 
-fn sorted(answers: Keyed) -> Created {
+fn sorted(answers: PerSlot<Accepted>) -> Created {
     let mut created = Created {
         slots: Vec::new(),
         failed: BTreeMap::new(),

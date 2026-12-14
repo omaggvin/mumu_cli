@@ -103,7 +103,7 @@ macro_rules! acknowledged {
             }
 
             fn reply(&self, output: &Output) -> Result<Accepted, Fault> {
-                reply::whole(output).map(|_| Accepted)
+                reply::acknowledgment(reply::whole(output)?)
             }
         }
     };
@@ -193,7 +193,7 @@ fn returned(output: &Output) -> Result<Object, Fault> {
 }
 
 fn install(engine: Object) -> Result<EngineInstall, Fault> {
-    reply::accepted(&engine)?;
+    reply::status(&engine)?;
     let wire: Wire = reply::parsed(engine)?;
     Ok(EngineInstall {
         installed: wire.installed,

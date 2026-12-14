@@ -41,6 +41,15 @@ fn create_reports_the_new_slots() {
 }
 
 #[test]
+fn create_only_counts_acknowledged_slots() {
+    let created = create(2)
+        .reply(&succeeded(r#"{"4":{}, "5":{"errcode":0}}"#))
+        .unwrap();
+    assert_eq!(created.slots, [slot(5)]);
+    assert!(matches!(created.failed[&slot(4)], Fault::Malformed { .. }));
+}
+
+#[test]
 fn create_keeps_the_slot_the_manager_could_not_make() {
     let reply = r#"{"12": {"errcode": 60014, "errmsg": "android engine not installed"}}"#;
     let created = Create {
